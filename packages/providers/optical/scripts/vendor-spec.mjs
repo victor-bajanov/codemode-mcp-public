@@ -48,6 +48,9 @@ const OPERATION_IDS = {
   "/v1/calendar-feeds/{id}/regenerate":  { post: "regenerateCalendarFeedSecret" },
   "/v1/booking-page":              { get: "getBookingPage", put: "updateBookingPage" },
   "/v1/bookings":                  { get: "listBookings" },
+  // Owner cancels one booking (optical security fixes, wave 2). Optical
+  // publishes the id itself; listed for completeness.
+  "/v1/bookings/{id}/cancel":      { post: "cancelBooking" },
   "/v1/whoami":                    { get: "whoami" },
   "/v1/contexts":                  { get: "getContexts" },
   "/v1/plans/latest":              { get: "getLatestProposedPlan" },
@@ -72,6 +75,10 @@ const OPERATION_IDS = {
   // itself; listed for completeness.
   "/v1/meeting-find":              { post: "findMeetingTime" },
   "/v1/meeting-find/book":         { post: "bookMeetingTime" },
+  // Cancel a meeting the caller organises (group-cost moves re-vendor, optical
+  // PR #177). Optical publishes this operationId itself; listed for
+  // completeness.
+  "/v1/meetings/{task_id}/cancel": { post: "cancelMeeting" },
 };
 
 // The webhook ops are vendored since e8d81ba (2026-08-19): subscribeWebhook is
@@ -123,10 +130,10 @@ for (const ms of Object.values(newPaths)) {
 console.log(`vendored optical spec → ${TARGET}`);
 console.log(`  paths: ${Object.keys(newPaths).length}`);
 console.log(`  operationIds: ${ids.size}`);
-// 53 = every operationId optical publishes (webhook ops included — see the
+// 55 = every operationId optical publishes (webhook ops included — see the
 // exclusion note above). Bump deliberately when optical's surface grows, in
 // the same commit that adds the new ops to surface-review.ts and its test.
-if (ids.size !== 53) {
-  console.error(`expected 53 operationIds, got ${ids.size}; check OPERATION_IDS table and the source spec.`);
+if (ids.size !== 55) {
+  console.error(`expected 55 operationIds, got ${ids.size}; check OPERATION_IDS table and the source spec.`);
   process.exit(1);
 }

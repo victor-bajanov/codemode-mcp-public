@@ -16,7 +16,9 @@
 //   and never override them (wave 2/3 inspectors add their facts this way).
 
 import type { ElicitRenderer, ElicitRendererInput, FormFields, Primitive } from "@local/shared";
-import { ASCII_ONLY, fold, getCaseInsensitive } from "./inspectors/keys.js";
+import { fold, getCaseInsensitive } from "./inspectors/keys.js";
+import { cleanDialogText } from "@local/scaffold";
+import { ASSUMED_CURRENCY, MAX_ITEMS, readBatchPayments } from "./batch-payment.js";
 
 const LIST_MAX = 3;
 
@@ -56,12 +58,46 @@ class Reader {
   }
 }
 
-/** First `LIST_MAX` distinct values, comma-joined, with ` (+N)` for the rest. */
-function list(values: Iterable<string>): string | undefined {
+/** First `LIST_MAX` distinct values, comma-joined, with ` (+N)` for the rest.
+ *  Distinct before `cut`, so two values with a common prefix stay two and
+ *  (+N) never under-counts. */
+export function list(values: Iterable<string>, cut: (s: string) => string = (s) => s): string | undefined {
   const distinct = [...new Set(values)];
   if (distinct.length === 0) return undefined;
-  const shown = distinct.slice(0, LIST_MAX).join(", ");
+  const shown = distinct.slice(0, LIST_MAX).map(cut).join(", ");
   return distinct.length > LIST_MAX ? `${shown} (+${distinct.length - LIST_MAX})` : shown;
+}
+
+/** Most UTF-16 units of one listed bank account: 3 cut accounts (56 + `…`),
+ *  two `, ` and ` (+NNNNNNN)` stay under the scaffold's 200-unit fact value,
+ *  so one long account cannot cut later accounts or the count (finding S1;
+ *  as email-invoice.ts cuts addresses). Each payment's row shows its own
+ *  account whole, or "account too long". */
+const BANK_ACCOUNT_SHOWN_MAX = 56;
+
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+/** The bank accounts as the fact lists them: each cleaned and trimmed first
+ *  (as a row's account is), so padding cannot fill the cut and hide the
+ *  digits (S1 review F2); then distinct, dropping any that clean to nothing. */
+function shownAccounts(raw: readonly string[]): string[] {
+  return [...new Set(raw.map((v) => cleanDialogText(v.replace(LONE_SURROGATE, " ")).trim()).filter((v) => v !== ""))];
+}
+
+/** How many accounts the bankAccounts fact does not show in full: those
+ *  behind " (+N)" and the listed ones it cuts (S1 review F1). */
+function accountsNotShown(accounts: readonly string[]): number {
+  return Math.max(0, accounts.length - LIST_MAX) + accounts.slice(0, LIST_MAX).filter((a) => a.length > BANK_ACCOUNT_SHOWN_MAX).length;
+}
+
+/** `s` cut to `BANK_ACCOUNT_SHOWN_MAX` UTF-16 units without splitting a
+ *  surrogate pair, with `…` when cut. */
+export function cutAccount(s: string): string {
+  if (s.length <= BANK_ACCOUNT_SHOWN_MAX) return s;
+  let end = BANK_ACCOUNT_SHOWN_MAX;
+  const last = s.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+  return `${s.slice(0, end)}…`;
 }
 
 function setIfDefined(facts: FormFields, key: string, v: Primitive | undefined): void {
@@ -117,129 +153,70 @@ const externalDataFlow: ElicitRenderer = (input) => {
 
 // --- financial_legal ------------------------------------------------------
 
-/** Folded names of batch-level keys: beside the `BatchPayments` wrapper they
- *  make it unclear which payload Xero reads (the F2-3 decoy). */
-const BATCH_LEVEL_KEYS = new Set(["account", "payments", "amount"]);
-
-/** Folded BatchPayment schema properties a bare (unwrapped) batch may carry;
- *  any other top-level key is listed as unexpected. */
-const BARE_BATCH_KEYS = new Set(
-  ["Account", "Date", "DateString", "Reference", "Particulars", "Code", "Details", "Narrative", "Payments", "Amount"]
-    .map(fold),
-);
-
-/** Payment targets with their id keys in priority order. */
-const PAYMENT_TARGETS: ReadonlyArray<[string, string[]]> = [
-  ["Invoice", ["InvoiceID", "InvoiceNumber"]],
-  ["CreditNote", ["CreditNoteID", "CreditNoteNumber"]],
-  ["Prepayment", ["PrepaymentID"]],
-  ["Overpayment", ["OverpaymentID"]],
-];
-
-/** createBatchPayment: `{ BatchPayments: [{ Account, Payments: [{ Invoice,
- *  BankAccountNumber, Amount }] }] }`, or one bare batch object (read the way
- *  inspectors/drafts.ts reads a by-id body). Any shape the renderer cannot
- *  read as Xero would makes `total` "not numeric" and says why in `shape`:
- *  a dialog must never show a total of 0 for a body that pays money. */
+/** createBatchPayment (plan §2.4, order (d) per the orchestrator's ruling of
+ *  2026-12-03). The body is read by `readBatchPayments`, shared with the
+ *  display hook. Any shape the reader cannot read as Xero would makes
+ *  `total` "not numeric" and says why in `shape`: a dialog must never show a
+ *  total of 0 for a body that pays money. (A payment whose named target has
+ *  an unreadable id is also a `shape` reason, but it hides no money, so the
+ *  total stays numeric.) Facts, in order (the Display keeps the first 8):
+ *
+ *    total, payments, bankAccounts, bankAccountsNotShown,
+ *    nonPositiveAmounts, shape, unexpectedKeys, ambiguousKeys, nonAudInvoices,
+ *    payeesUnknown, currency, date, reference, accounts, batches, targets
+ *
+ *  Everything the request can drive that matters for safety (the payee bank
+ *  accounts, every warning, a non-AUD invoice) fits in the first 8 even in
+ *  the worst case. With reads, nonAudInvoices takes slot 8; without them (no
+ *  hook, hook ignored, more than 25 payments) payeesUnknown does, unless
+ *  bankAccountsNotShown is there (S1 review F1: only without items, when the
+ *  bankAccounts fact hides or cuts an account); then payeesUnknown is 9th and
+ *  equals `payments`, and the page derives its warning from `payments`. What can
+ *  fall out is informational, or restated per row when there are items
+ *  (each row's currency and "payee unknown").
+ *
+ *  `currency`, `payeesUnknown` and `nonAudInvoices` come from the hook's
+ *  summary (`batchPaymentDisplay`). Without a string `currency` there (no
+ *  hook, hook ignored), the currency is assumed and every payee is unknown.
+ *  No other summary key is shown. */
 function batchPaymentFacts(input: ElicitRendererInput): FormFields {
-  const reader = new Reader();
-  const shape = new Set<string>();
-  const body = input.body;
-  let batches: unknown[] = [];
-  let unexpected: string[] = [];
-  let shapeUnreadable = false;
-
-  if (Array.isArray(body)) {
-    shape.add("body is a list");
-    batches = body;
-  } else if (isRecord(body)) {
-    // A non-ASCII top-level key may be a lookalike of a key Xero folds onto
-    // (e.g. a zero-width space inside "BatchPayments"): unreadable.
-    const nonAscii = Object.keys(body).filter((k) => !ASCII_ONLY.test(k));
-    for (const k of nonAscii) reader.ambiguous.add(k);
-    const wrapper = getCaseInsensitive(body, "BatchPayments");
-    if (wrapper.present) {
-      unexpected = Object.keys(body).filter(
-        (k) => fold(k) !== fold("BatchPayments") && !nonAscii.includes(k),
-      );
-      if (unexpected.some((k) => BATCH_LEVEL_KEYS.has(fold(k)))) shape.add("batch keys beside BatchPayments");
-      if (wrapper.ambiguous) reader.ambiguous.add("BatchPayments");
-      else if (Array.isArray(wrapper.value)) batches = wrapper.value;
-      else shape.add("BatchPayments is not a list");
-    } else if (Object.keys(body).length > 0) {
-      batches = [body];
-      unexpected = Object.keys(body).filter((k) => !BARE_BATCH_KEYS.has(fold(k)) && !nonAscii.includes(k));
-    }
-    if (nonAscii.length > 0) shapeUnreadable = true;
-  }
-
-  const accounts: string[] = [];
-  const bankAccounts: string[] = [];
-  const targets: string[] = [];
-  let payments = 0;
-  let total = 0;
-  let numeric = true;
-  let nonPositive = 0;
-
-  for (const batch of batches) {
-    if (!isRecord(batch)) {
-      shape.add("batch is not an object");
-      continue;
-    }
-    const acct = reader.label(reader.get(batch, "Account"), "AccountID", "Code");
-    if (acct !== undefined) accounts.push(acct);
-    const ps = reader.get(batch, "Payments");
-    if (ps === undefined) continue; // absent (no payments) or ambiguous (recorded)
-    if (!Array.isArray(ps)) {
-      shape.add("Payments is not a list");
-      continue;
-    }
-    for (const p of ps) {
-      payments += 1;
-      if (!isRecord(p)) {
-        shape.add("payment is not an object");
-        continue;
-      }
-      const amount = reader.get(p, "Amount");
-      if (typeof amount === "number" && Number.isFinite(amount)) {
-        total += amount;
-        if (amount <= 0) nonPositive += 1;
-      } else {
-        numeric = false;
-      }
-      const bank = reader.label(p, "BankAccountNumber");
-      if (bank !== undefined) bankAccounts.push(bank);
-      for (const [kind, idKeys] of PAYMENT_TARGETS) {
-        const id = reader.label(reader.get(p, kind), ...idKeys);
-        if (id !== undefined) targets.push(`${kind} ${id}`);
-      }
-    }
-  }
-
-  // An unreadable shape, wrapper, payment list or amount, or a zero/negative
-  // amount netting against the rest, hides money from the sum.
-  if (
-    shape.size > 0 ||
-    shapeUnreadable ||
-    nonPositive > 0 ||
-    ["BatchPayments", "Payments", "Amount"].some((k) => reader.ambiguous.has(k))
-  ) {
-    numeric = false;
-  }
-  const facts: FormFields = {
-    batches: batches.length,
-    payments,
-    total: numeric ? roundAmount(total) : "not numeric",
+  const r = readBatchPayments(input.body);
+  const payments = r.payments.length;
+  const s = input.inspectorSummary ?? {};
+  const own = (k: string): Primitive | undefined => (Object.hasOwn(s, k) ? s[k] : undefined);
+  const count = (k: string): number => {
+    const v = own(k);
+    return typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0;
   };
-  // Warnings before the lists, so the 8-fact cap never hides them.
-  if (nonPositive > 0) facts.nonPositiveAmounts = nonPositive;
-  setIfDefined(facts, "shape", list(shape));
-  setIfDefined(facts, "unexpectedKeys", list(unexpected));
-  setIfDefined(facts, "ambiguousKeys", list(reader.ambiguous));
-  setIfDefined(facts, "accounts", list(accounts));
-  setIfDefined(facts, "bankAccounts", list(bankAccounts));
-  setIfDefined(facts, "targets", list(targets));
-  return finish(facts, [], reader, input.inspectorSummary);
+  const hookCurrency = own("currency");
+  const fromHook = typeof hookCurrency === "string";
+  const payeesUnknown = fromHook ? count("payeesUnknown") : payments;
+  const nonAud = fromHook ? count("nonAudInvoices") : 0;
+
+  const facts: FormFields = {
+    total: r.numeric ? roundAmount(r.total) : "not numeric",
+    payments,
+  };
+  const accounts = shownAccounts(r.bankAccounts);
+  setIfDefined(facts, "bankAccounts", list(accounts, cutAccount));
+  // No rows (more than 25 payments, or no hook): the fact is the only place the
+  // accounts appear, so say how many it does not show in full (S1 review F1).
+  // With rows, each row shows its own account.
+  const notShown = payments > MAX_ITEMS || !fromHook ? accountsNotShown(accounts) : 0;
+  if (notShown > 0) facts.bankAccountsNotShown = notShown;
+  if (r.nonPositive > 0) facts.nonPositiveAmounts = r.nonPositive;
+  setIfDefined(facts, "shape", list(r.shape));
+  setIfDefined(facts, "unexpectedKeys", list(r.unexpected));
+  setIfDefined(facts, "ambiguousKeys", list(r.ambiguous));
+  if (nonAud > 0) facts.nonAudInvoices = nonAud;
+  if (payeesUnknown > 0) facts.payeesUnknown = payeesUnknown;
+  if (payments > 0) facts.currency = fromHook ? hookCurrency : ASSUMED_CURRENCY;
+  setIfDefined(facts, "date", list(r.dates));
+  setIfDefined(facts, "reference", list(r.references));
+  setIfDefined(facts, "accounts", list(r.accounts));
+  facts.batches = r.batches;
+  setIfDefined(facts, "targets", list(r.targets));
+  return facts;
 }
 
 /** createPayRun / updatePayRun: a top-level array of PayRun objects (the

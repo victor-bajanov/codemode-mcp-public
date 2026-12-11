@@ -27,6 +27,7 @@ import type { InspectRequest, InspectResult, SurfaceReviewCategory, UpstreamLook
 import { encodeLookupPath } from "@local/shared";
 import { badNumber as isBadNumber, normId, readItems } from "./drafts.js";
 import { getCaseInsensitive, isRecord } from "./keys.js";
+import { checkAndMarkEditing } from "../invoice-interlock.js";
 
 export interface StoredStatusConfig {
   /** GET template of the plain-allow read, e.g. "/api.xro/2.0/Invoices/{InvoiceID}". */
@@ -53,6 +54,17 @@ export interface StoredStatusConfig {
   article: "a" | "an";
   /** Prefix for the terse audit `reason` codes, e.g. "invoice". */
   reasonPrefix: string;
+  /** Interlock (SEC-adj-xap I-1, R2-1, R3 N1a): called once, after every
+   *  target was read and allowed, with each found record's own `idField`
+   *  value and the numbers: only the number targets' request values, 404 or
+   *  found, non-empty. A found record is held by its id; the request's number
+   *  covers a case-variant match on Xero's write side (R1). Stored numbers of
+   *  found records are not passed: they made unrelated invoices sharing a
+   *  number refuse each other (N1). Its deny stands. Called when either list
+   *  is non-empty. When set, a found record without a non-empty string id
+   *  fails closed (`read-unreadable` by id, `number-matches-posted` by
+   *  number). */
+  guard?: (ids: string[], numbers: string[]) => InspectResult | undefined;
 }
 
 /** The scaffold's per-request lookup cap (MAX_UPSTREAM_LOOKUPS); restated
@@ -182,30 +194,44 @@ export function makeStoredStatusHook(
     if ("deny" in t) return t.deny;
     if (t.targets.length === 0) return { decision: "allow" };
     if (t.targets.length > MAX_STORED_LOOKUPS) return tooMany;
+    const storedIds: string[] = [];
+    const numbers: string[] = [];
     for (const { kind, value } of t.targets) {
       // pathParams and body values are decoded; the lookup takes an encoded
       // path, so the value is always exactly one segment.
       const r = await lookup.get(encodeLookupPath(cfg.template, { [cfg.idField]: value }));
+      // A number target is held by its request value even when it is a create.
+      if (kind === "number" && value !== "") numbers.push(value);
       if (r.status === 404) {
         if (kind === "number") continue; // no document has this number: a create
         return notFound;
       }
       if (r.status < 200 || r.status > 299) return readFailed(r.status);
-      const status = storedStatus(r.body);
-      if (status === undefined) return kind === "number" ? numberMatchesPosted : unreadable;
+      const rec = storedRecord(r.body);
+      const status = rec?.["Status"];
+      if (rec === undefined || typeof status !== "string") return kind === "number" ? numberMatchesPosted : unreadable;
       if (!cfg.allowed.includes(status.toUpperCase())) return kind === "number" ? numberMatchesPosted : notDraft;
+      if (cfg.guard) {
+        const own = rec[cfg.idField];
+        if (typeof own !== "string" || own === "") return kind === "number" ? numberMatchesPosted : unreadable;
+        storedIds.push(own);
+      }
+    }
+    // No await between the guard's check-and-mark and the return.
+    if (cfg.guard && (storedIds.length > 0 || numbers.length > 0)) {
+      const denied = cfg.guard(storedIds, numbers);
+      if (denied) return denied;
     }
     return { decision: "allow" };
   };
 
-  /** The single stored document's Status, or undefined when the answer is
-   *  not exactly one document with a string Status. */
-  function storedStatus(body: unknown): string | undefined {
+  /** The single stored document, or undefined when the answer is not
+   *  exactly one document. */
+  function storedRecord(body: unknown): Record<string, unknown> | undefined {
     if (!isRecord(body)) return undefined;
     const list = body[cfg.wrapper];
     if (!Array.isArray(list) || list.length !== 1 || !isRecord(list[0])) return undefined;
-    const status = list[0]["Status"];
-    return typeof status === "string" ? status : undefined;
+    return list[0];
   }
 }
 
@@ -218,6 +244,9 @@ export const inspectStoredInvoice = makeStoredStatusHook({
   label: "invoice",
   article: "an",
   reasonPrefix: "invoice",
+  // Every invoice edit is held off while that invoice is being authorised,
+  // and marks it as edited (invoice-interlock.ts; SEC-adj-xap I-1).
+  guard: checkAndMarkEditing,
 });
 
 export const inspectStoredCreditNote = makeStoredStatusHook({

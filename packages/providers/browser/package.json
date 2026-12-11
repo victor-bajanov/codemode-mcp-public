@@ -1,0 +1,23 @@
+{
+  "name": "@local/providers-browser",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build:spec": "node scripts/build-spec.mjs",
+    "build:psl": "node scripts/build-psl.mjs",
+    "protocol-diff": "node scripts/protocol-diff.mjs"
+  },
+  "dependencies": {
+    "@local/scaffold": "workspace:*",
+    "@local/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "devtools-protocol": "0.0.1666840",
+    "typescript": "^5.5.0",
+    "vitest": "^3.2.0"
+  }
+}

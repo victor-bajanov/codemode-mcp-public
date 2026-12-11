@@ -30,7 +30,15 @@ set -euo pipefail
 # DNS record). Unset, the token is exactly as before. The script PUTs the
 # token's FULL policy set, so EVERY re-run must pass CF_TRIAL_ZONE_ID again:
 # a run without it drops the trial zone grant, and the next trial deploy fails
-# to attach the custom domain. No user-scoped permissions either; wrangler's
+# to attach the custom domain.
+#
+# CF_ROUTE_ZONE_IDS (space-separated zone ids) adds Workers Routes Read/Write,
+# and nothing else, on each zone: for a Worker that `wrangler deploy` attaches
+# to a zone route (e.g. papers-please's vault-dev `.../device/v1/release`).
+#
+# Updating the token in place refuses to drop a zone grant the token has today
+# (it names the zones to pass again); CF_ALLOW_DROP_ZONES=1 drops them on
+# purpose. No user-scoped permissions either; wrangler's
 # /memberships preflight is skipped by setting CLOUDFLARE_ACCOUNT_ID in
 # infra/.env, which lets wrangler go straight to the account-scoped endpoint.
 CF_ACCOUNT_ID="REPLACE_WITH_YOUR_CLOUDFLARE_ACCOUNT_ID"
@@ -43,6 +51,15 @@ if [ -n "$CF_TRIAL_ZONE_ID" ] && ! [[ "$CF_TRIAL_ZONE_ID" =~ ^[0-9a-f]{32}$ ]]; 
   echo "CF_TRIAL_ZONE_ID must be a 32-char hex zone id (got '${CF_TRIAL_ZONE_ID}')" >&2
   exit 1
 fi
+
+CF_ROUTE_ZONE_IDS="${CF_ROUTE_ZONE_IDS:-}"
+read -r -a ROUTE_ZONES <<< "$CF_ROUTE_ZONE_IDS"
+for z in ${ROUTE_ZONES[@]+"${ROUTE_ZONES[@]}"}; do
+  if ! [[ "$z" =~ ^[0-9a-f]{32}$ ]]; then
+    echo "CF_ROUTE_ZONE_IDS must be space-separated 32-char hex zone ids (got '${z}')" >&2
+    exit 1
+  fi
+done
 
 API="https://api.cloudflare.com/client/v4"
 AUTH=(-H "Authorization: Bearer ${CF_CREATE_TOKEN}")
@@ -72,6 +89,15 @@ WANTED=(
   "account|Access: Apps and Policies Read"
   "account|Access: Apps and Policies Write"
   "account|Access: Organizations, Identity Providers, and Groups Read"
+
+  # --- wrangler deploy of a Worker with `containers`: pushes the image to the
+  #     account registry and creates/updates the container application
+  #     (papers-please's vault runs 1Password Connect as a Container).
+  #     The API names these "Workers Containers", not the docs' "Containers".
+  #     Not "Cloudchamber" (Containers' older internal name): a deploy calls
+  #     only /containers/* (papers-please spike A7, PR #19). ---
+  "account|Workers Containers Read"
+  "account|Workers Containers Write"
 )
 
 # --- CF_TRIAL_ZONE_ID only: the optical trial env's custom domain. Workers
@@ -152,6 +178,25 @@ if [ -n "$ZONE_PG_JSON" ]; then
 }"
 fi
 
+# --- CF_ROUTE_ZONE_IDS: Workers Routes only, on each listed zone. ---
+if [ ${#ROUTE_ZONES[@]} -gt 0 ]; then
+  ROUTE_PG_JSON=$(echo "$RAW" | jq -c '[.result[]
+    | select((.name == "Workers Routes Read" or .name == "Workers Routes Write")
+             and ((.scopes // [])[0] == "com.cloudflare.api.account.zone"))
+    | {id: .id}]')
+  if [ "$(echo "$ROUTE_PG_JSON" | jq length)" != 2 ]; then
+    echo "Could not find the zone 'Workers Routes Read' and 'Workers Routes Write' permission groups." >&2
+    exit 1
+  fi
+  ROUTE_RES_JSON=$(printf '%s\n' "${ROUTE_ZONES[@]}" \
+    | jq -R . | jq -sc 'map({key: ("com.cloudflare.api.account.zone." + .), value: "*"}) | from_entries')
+  POLICIES+=",{
+  \"effect\": \"allow\",
+  \"resources\": ${ROUTE_RES_JSON},
+  \"permission_groups\": ${ROUTE_PG_JSON}
+}"
+fi
+
 POLICIES+="]"
 
 echo ""
@@ -168,6 +213,19 @@ EXISTING=$(curl -sf "${AUTH[@]}" "${API}/user/tokens" \
 if [ -n "$EXISTING" ]; then
   TOKEN_ID="$EXISTING"
   echo "Found existing token: ${TOKEN_ID} — updating permissions..."
+
+  # The PUT replaces the token's whole policy set: refuse to drop a zone it
+  # grants today unless CF_ALLOW_DROP_ZONES=1.
+  zones_in() { jq -r '.[]?.resources // {} | keys[] | select(startswith("com.cloudflare.api.account.zone.")) | sub("com.cloudflare.api.account.zone."; "")' | sort -u; }
+  CURRENT_POLICIES=$(curl -sf "${AUTH[@]}" "${API}/user/tokens/${TOKEN_ID}" | jq -c '.result.policies // []')
+  DROPPED=$(comm -23 <(echo "$CURRENT_POLICIES" | zones_in) <(echo "$POLICIES" | zones_in))
+  if [ -n "$DROPPED" ] && [ "${CF_ALLOW_DROP_ZONES:-}" != "1" ]; then
+    echo "" >&2
+    echo "Refusing: this update would drop the token's grant on zone(s):" >&2
+    while read -r z; do echo "  $z"; done <<< "$DROPPED" >&2
+    echo "Pass each again (CF_TRIAL_ZONE_ID or CF_ROUTE_ZONE_IDS), or set CF_ALLOW_DROP_ZONES=1 to drop them." >&2
+    exit 1
+  fi
 
   UPDATE_PAYLOAD=$(printf '{"name":"%s","policies":%s,"status":"active"}' "$TOKEN_NAME" "$POLICIES")
 

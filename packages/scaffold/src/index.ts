@@ -1,4 +1,4 @@
-export type { ApiProvider } from "./api-provider.js";
+export type { ApiProvider, UpstreamTransport, TransportMeta, TransportContext } from "./api-provider.js";
 export { hintFromSpecInfo } from "./api-provider.js";
 export { resolveOperation, findShadowConflicts, type ShadowConflict } from "./path-matcher.js";
 export { truncateForReturn, stringifyForMcpResult } from "./truncate.js";
@@ -12,6 +12,7 @@ export { mostRestrictive } from "./restrict";
 export {
   createUpstreamLookup,
   MAX_UPSTREAM_LOOKUPS,
+  MAX_UPSTREAM_LOOKUP_LIMIT,
   UpstreamLookupError,
   type UpstreamLookupSession,
 } from "./upstream-lookup.js";
@@ -68,8 +69,17 @@ export {
   ToolError,
   cleanDialogText,
   MAX_DIALOG_FACTS,
+  MAX_DIALOG_ITEMS,
+  DIALOG_ITEM_MAX,
   FACT_VALUE_MAX,
 } from "./elicit.js";
+export {
+  ITEM_GROUP_PREFIX,
+  ITEM_GROUP_KEY_MAX,
+  ITEM_GROUP_ITEM_MAX,
+  groupedItem,
+  parseGroupedItem,
+} from "./item-group.js";
 export { allowPiiInLogs, debugElicit, debugLog, assertSecrets, type ScaffoldSecrets } from "./config.js";
 export * as staging from "./staging/index.js";
 export { readStagingConfig, resolveEndpoints, type ResolvedEndpoints } from "./config.js";
@@ -87,3 +97,17 @@ export {
   type RateLimitStore,
   type RateLimitConfig,
 } from "./oauth-hardening.js";
+export {
+  APPROVAL_CONTRACT,
+  approvalGate,
+  ApprovalUnavailable,
+  type ApprovalGate,
+  type ApprovalUnavailableReason,
+  type CallerSource,
+  type GateOutcome,
+  type GateRequest,
+  type ProviderApi,
+} from "./approval/index.js";
+export type { ReleaseCapableGate, ReleaseRequest } from "./approval/gate.js";
+export type { GrantCheck } from "./approval/client.js";
+export type { SurfaceReviewApproval } from "@local/shared";

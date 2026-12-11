@@ -1,0 +1,10 @@
+{
+  "GET /v1/calendar-access-token getCalendarAccessToken": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /v1/webhook/google-calendar googleCalendarWebhook": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  }
+}

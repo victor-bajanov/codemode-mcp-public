@@ -1,0 +1,23 @@
+IMPORTANT: this description may be truncated in your client — this may be all you ever see. Call the `docs` tool (no args, or a section name below) before your first request.
+
+## Response envelope
+codemode.request() never throws on non-2xx; it resolves to:
+  { success: boolean, status: number, result: unknown, errors: {code,message}[] }
+Check `.success` first — the payload is ALWAYS under `.result`, never top-level; on 429 also read `rateLimit` — wait, don't retry in a tight loop (docs "rate-limit").
+  const r = await codemode.request({ method: "GET", path: "/..." });
+  if (!r.success) throw new Error(`HTTP ${r.status}: ${r.errors[0]?.message}`);
+  return r.result;
+
+## codemode.request(options) — complete field list (nothing else exists)
+method, path, query, body, contentType, rawBody, headers, bodyBase64, multipart, composed, returnAs.
+Binary body: bodyBase64, multipart or composed (staged file) — raw Uint8Array/ArrayBuffer in body throws. Full reference: docs "request-options".
+
+## Attachments & downloads
+Upload TO upstream: `register_file_handle` first, then `composed` — never inline bytes. Download FROM upstream: use `returnAs: "stage"` or the __stagingHost capability. Details: docs "staging", "downloads".
+
+## Availability
+A restricted op says so in its own `description` via an `ACCESS: ` line (plus a short `[ACCESS: …]` tag in `summary` if one exists). No marker = plainly available. Docs: "access".
+
+The xero-tenant-id header is injected server-side from the authorised tenant — never set it yourself. Rate-limited; see docs section 'rate-limit'.
+
+## Full docs: call `docs`. Sections: overview, envelope, request-options, staging, attachments, downloads, search-strategy, access, body-modes, rate-limit, provider.

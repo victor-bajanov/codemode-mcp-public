@@ -1,0 +1,8 @@
+Confirm operation: deleteThing
+Request: POST /things/t-1/delete
+reason: "cleanup"
+notify: yes
+Approve only if this is exactly the request you intended.
+
+--- requestedSchema ---
+{"type":"object","properties":{"confirm":{"type":"boolean"}},"required":["confirm"]}

@@ -7,7 +7,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts",
-    "./annotate-spec": "./src/annotate-spec.ts"
+    "./annotate-spec": "./src/annotate-spec.ts",
+    "./secrets": "./src/secrets/index.ts",
+    "./secrets/testing": "./src/secrets/testing/stub-consumer-api.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -21,6 +23,7 @@
     "@local/shared": "workspace:*",
     "@local/spec-loaders-google-discovery": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.29.0",
+    "@papers-please/contract": "file:../../vendor/victor-bajanov-contract-0.5.0.tgz",
     "agents": "0.17.1",
     "hono": "^4.5.0",
     "zod": "^4.0.0"

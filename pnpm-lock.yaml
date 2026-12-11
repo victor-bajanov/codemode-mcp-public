@@ -27,6 +27,55 @@ importers:
         specifier: 7.24.8
         version: 7.24.8
 
+  apps/browser:
+    dependencies:
+      '@cloudflare/codemode':
+        specifier: 0.4.2
+        version: 0.4.2(@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.4.3))(ai@6.0.174(zod@4.4.3))(zod@4.4.3)
+      '@cloudflare/workers-oauth-provider':
+        specifier: ^0.4.0
+        version: 0.4.0
+      '@local/providers-browser':
+        specifier: workspace:*
+        version: link:../../packages/providers/browser
+      '@local/scaffold':
+        specifier: workspace:*
+        version: link:../../packages/scaffold
+      '@local/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.29.0
+        version: 1.29.0(@cfworker/json-schema@4.1.1)(zod@4.4.3)
+      agents:
+        specifier: 0.17.1
+        version: 0.17.1(@babel/core@7.29.0)(@babel/runtime@7.29.2)(@cloudflare/workers-types@4.20260504.1)(ai@6.0.174(zod@4.4.3))(react@19.2.5)(rolldown@1.0.0-rc.18)(vite@5.4.21(@types/node@22.19.17))(zod@4.4.3)
+      hono:
+        specifier: ^4.5.0
+        version: 4.12.16
+      zod:
+        specifier: ^4.0.0
+        version: 4.4.3
+    devDependencies:
+      '@cloudflare/vitest-pool-workers':
+        specifier: ^0.12.21
+        version: 0.12.21(@cloudflare/workers-types@4.20260504.1)(@vitest/runner@4.1.5)(@vitest/snapshot@4.1.5)(vitest@3.2.4(@types/node@22.19.17))
+      '@cloudflare/workers-types':
+        specifier: ^4.20260504.0
+        version: 4.20260504.1
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.19.17
+      typescript:
+        specifier: ^5.5.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.0
+        version: 3.2.4(@types/node@22.19.17)
+      wrangler:
+        specifier: ^4.87.0
+        version: 4.87.0(@cloudflare/workers-types@4.20260504.1)
+
   apps/gmail:
     dependencies:
       '@cloudflare/codemode':
@@ -174,6 +223,25 @@ importers:
         specifier: ^4.87.0
         version: 4.87.0(@cloudflare/workers-types@4.20260504.1)
 
+  packages/providers/browser:
+    dependencies:
+      '@local/scaffold':
+        specifier: workspace:*
+        version: link:../../scaffold
+      '@local/shared':
+        specifier: workspace:*
+        version: link:../../shared
+    devDependencies:
+      devtools-protocol:
+        specifier: 0.0.1666840
+        version: 0.0.1666840
+      typescript:
+        specifier: ^5.5.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.0
+        version: 3.2.4(@types/node@22.19.17)
+
   packages/providers/gmail:
     dependencies:
       '@local/scaffold':
@@ -254,6 +322,9 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: ^1.29.0
         version: 1.29.0(@cfworker/json-schema@4.1.1)(zod@4.4.3)
+      '@papers-please/contract':
+        specifier: file:../../vendor/victor-bajanov-contract-0.5.0.tgz
+        version: '@victor-bajanov/contract@file:vendor/victor-bajanov-contract-0.5.0.tgz'
       agents:
         specifier: 0.17.1
         version: 0.17.1(@babel/core@7.29.0)(@babel/runtime@7.29.2)(@cloudflare/workers-types@4.20260504.1)(ai@6.0.174(zod@4.4.3))(react@19.2.5)(rolldown@1.0.0-rc.18)(vite@5.4.21(@types/node@22.19.17))(zod@4.4.3)
@@ -544,6 +615,7 @@ packages:
 
   '@cloudflare/vitest-pool-workers@0.12.21':
     resolution: {integrity: sha512-xqvqVR+qAhekXWaTNY36UtFFmHrz13yGUoWVGOu6LDC2ABiQqI1E1lQ3eUZY8KVB+1FXY/mP5dB6oD07XUGnPg==}
+    deprecated: '@cloudflare/vitest-pool-workers has been renamed to @cloudflare/vitest-plugin. This package will not receive future updates.'
     peerDependencies:
       '@vitest/runner': 2.0.x - 3.2.x
       '@vitest/snapshot': 2.0.x - 3.2.x
@@ -1541,6 +1613,10 @@ packages:
     resolution: {integrity: sha512-UycprH3T6n3jH0k44NHMa7pnFHGu/N05MjojYr+Mc6I7obkoLIJujSWwin1pCvdy/eOxrI/l3uDLQsmcrOb4ug==}
     engines: {node: '>= 20'}
 
+  '@victor-bajanov/contract@file:vendor/victor-bajanov-contract-0.5.0.tgz':
+    resolution: {integrity: sha512-KUrl9AT0PdNr8sKIYOWWhXI/jk4hW5flazPSm4rGeFmoPgeIpCiNhbolSvJ4SMsSb0e4XOF/gGLNItKER9qPCg==, tarball: file:vendor/victor-bajanov-contract-0.5.0.tgz}
+    version: 0.5.0
+
   '@vitest/expect@3.2.4':
     resolution: {integrity: sha512-Io0yyORnB6sikFlt8QW5K7slY4OjqNX9jmJQ02QDda8lyM6B5oNgVWoSoKPac8/kgnCUzuHQKrSLtu/uOqqrig==}
 
@@ -1761,6 +1837,9 @@ packages:
   detect-libc@2.1.2:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
+
+  devtools-protocol@0.0.1666840:
+    resolution: {integrity: sha512-gCcO42XCHKEs7Ag0S7aGYsnJ7hlgrO3qderYqeiY0Eqk+0GFfuvT13IA0hHreJTa2KCdDVyGMeOhdMNmrrTjVg==}
 
   dunder-proto@1.0.1:
     resolution: {integrity: sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==}
@@ -3375,6 +3454,8 @@ snapshots:
   '@vercel/oidc@3.2.0':
     optional: true
 
+  '@victor-bajanov/contract@file:vendor/victor-bajanov-contract-0.5.0.tgz': {}
+
   '@vitest/expect@3.2.4':
     dependencies:
       '@types/chai': 5.2.3
@@ -3596,6 +3677,8 @@ snapshots:
   depd@2.0.0: {}
 
   detect-libc@2.1.2: {}
+
+  devtools-protocol@0.0.1666840: {}
 
   dunder-proto@1.0.1:
     dependencies:

@@ -11,6 +11,7 @@ import { inspectEventAttendees, inspectEventImport, inspectEventPatch } from "./
 import { inspectStoredEvent, inspectStoredEventPatch } from "./inspectors/calendar-stored-event.js";
 import { inspectEventMove } from "./inspectors/calendar-move.js";
 import { inspectMessageImport } from "./inspectors/message-import.js";
+import { inspectBatchDelete, inspectBatchDeleteStored, MAX_BATCH_DELETE } from "./inspectors/batch-delete.js";
 
 // ---------------------------------------------------------------------------
 // clientNote prose. Client-visible, aimed at the model, and appended to the
@@ -98,6 +99,7 @@ export const surfaceReview: SurfaceReview = {
 
   // === Tier 2: outbound + irreversible. Sends are inspected; remaining elicit ops enforce as deny in slice 1. ===
   "gmail.users.messages.send":             { decision: "allow", inspect: inspectOutboundMessage, normalizeBody: normalizeOutboundMessage,
+                                              approval: { describe: "Send a Gmail message" },
                                               clientNote:
                                                 "Every To/Cc/Bcc recipient must be on this deployment's outbound " +
                                                 "allowlist (the OUTBOUND_RECIPIENT_ALLOWLIST var; unset means an empty " +
@@ -111,6 +113,7 @@ export const surfaceReview: SurfaceReview = {
                                                 "holding @ : ; , [ ] \\ are denied even for allowlisted addresses. " +
                                                 "More than 25 recipients needs interactive approval instead." },
   "gmail.users.drafts.send":               { decision: "allow", inspect: inspectDraftSend, normalizeBody: normalizeOutboundMessage,
+                                              approval: { describe: "Update and send a Gmail draft" },
                                               reasoning: "Drafts are created/updated ungated, so a stored draft's recipients are unvetted. inspectDraftSend denies a bare send-by-id (a synchronous inspector cannot read the stored draft to verify its recipients, and a host-side read would race an uninspected drafts.update) and accepts only update-and-send ({ id, message: { raw } }), judging message.raw with the same RFC 822 judge as messages.send: with message.raw present Gmail replaces the draft's content before sending, so the judged recipients are the delivered ones. F1-1: `message.raw` is required and is the only field read; a carried `payload` is a decoy Gmail ignores and is refused.",
                                               clientNote:
                                                 "Sending by id alone is always denied: drafts are created and updated " +
@@ -129,6 +132,7 @@ export const surfaceReview: SurfaceReview = {
   // Hand-written operations (gmail-upload.spec.json). Only these three accept staged bodies; the JSON
   // send/draft entries above lack `acceptsStaged`, so the scaffold refuses `composed` on them by rule.
   "gmail.users.messages.send.media":       { decision: "allow", inspect: inspectOutboundMessageMedia, acceptsStaged: true,
+                                              approval: { describe: "Send a Gmail message" },
                                               normalizeComposedText: repairRfc822Text,
                                               reasoning: "Same recipient gate as messages.send, read from the header block of the composed inspection view. Staged files are spliced in as base64 after the header block, so they cannot carry headers; a staged slot before the header block ends (including a sole identity segment, i.e. a pre-built message) is denied. Capped at Gmail's 35 MiB media limit from the exact assembled length.",
                                               clientNote:
@@ -151,15 +155,36 @@ export const surfaceReview: SurfaceReview = {
                                               reasoning: "Deliberately uninspected, same rationale as drafts.update and drafts.create.media: recipient gating happens at send time, not draft time. A sole identity segment (a staged, pre-built RFC 822 file) replaces the draft with content that is neither inspected nor normalised — accepted under the same send-time-gating design (red-team R-8)." },
 
   "gmail.users.messages.import":           { decision: "elicit", category: "external_data_flow", inspect: inspectMessageImport,
+                                              approval: { describe: "Import a message into the Gmail mailbox" },
                                               reasoning: "Statically elicit: the import plants a message in the mailbox. inspectMessageImport refuses decoys (any key but raw, threadId, labelIds; header blocks Gmail could read differently) and hands the dialog the From/To/Subject/Date of the message actually imported.",
                                               clientNote:
                                                 "The message is read from `raw` only (base64url RFC 822); a body with " +
                                                 "`payload` or any key other than raw, threadId and labelIds is denied " +
                                                 "before approval is sought, as is a header block with ambiguous line endings." },
-  "gmail.users.messages.delete":           { decision: "elicit", category: "irreversible" },
+  "gmail.users.messages.delete":           { decision: "elicit", category: "irreversible",
+                                              approval: { describe: "Permanently delete a Gmail message" },
+                                              clientNote:
+                                                "Each call raises its own approval. To delete several messages, " +
+                                                "use gmail.users.messages.batchDelete: one approval that lists them all." },
   "gmail.users.messages.batchDelete":      { decision: "elicit", category: "bulk_destructive",
-                                              reasoning: "Bulk irreversible delete; needs human confirmation when elicitation lands" },
-  "gmail.users.threads.delete":            { decision: "elicit", category: "irreversible" },
+                                              approval: { describe: "Permanently delete Gmail messages" },
+                                              inspect: inspectBatchDelete, inspectUpstream: inspectBatchDeleteStored,
+                                              upstreamLookupLimit: MAX_BATCH_DELETE,
+                                              reasoning: "Bulk irreversible delete, approved all or nothing. Raw ids mean nothing to the approver, so inspectBatchDeleteStored reads every message (messages.get, metadata only) and the dialog lists each by its sender address, then subject and date (the papers-please page shows them grouped by sender; a batch with a sender address over 80 characters is listed ungrouped, as sender, subject and date). The batch is capped at what the dialog lists in full (MAX_BATCH_DELETE), so no message hides behind a count; a message that cannot be read denies the batch.",
+                                              clientNote:
+                                                `One approval covers the whole call: at most ${MAX_BATCH_DELETE} messages, ` +
+                                                "each read first and listed to the user by sender, subject and date. " +
+                                                "The user approves all of them or none; if they decline, ask which to " +
+                                                "keep and send a new call without those. `body` must be exactly " +
+                                                "`{ ids: [...] }` with distinct ids; a larger batch, or an id that is " +
+                                                "not found, is denied and nothing is deleted. For more messages, split " +
+                                                "into several calls, or move them to TRASH with " +
+                                                "gmail.users.messages.batchModify (no approval, recoverable)." },
+  "gmail.users.threads.delete":            { decision: "elicit", category: "irreversible",
+                                              approval: { describe: "Permanently delete a Gmail thread and all its messages" },
+                                              clientNote:
+                                                "Each call raises its own approval. To delete several threads with " +
+                                                "one approval, pass their message ids to gmail.users.messages.batchDelete." },
 
   // === Tier 3: always deny ===
   "gmail.users.settings.delegates.list":           { decision: "deny", category: "capability_escalation",
@@ -175,6 +200,7 @@ export const surfaceReview: SurfaceReview = {
   "gmail.users.settings.forwardingAddresses.delete": { decision: "deny", category: "capability_escalation",
                                                       reasoning: "Removes persistent forwarding configuration; symmetric with .create at Tier-3." },
   "gmail.users.settings.filters.create":           { decision: "allow", inspect: inspectFilterCreate,
+                                                      approval: { describe: "Create a Gmail filter that sends incoming mail to Trash or Spam, or skips the inbox" },
                                                       clientNote:
                                                         "The filter's `action` block is checked: a non-empty `forward` or " +
                                                         "`forwardingEmail` STRING is denied (`forward: true` is not forwarding). " +
@@ -220,14 +246,17 @@ export const surfaceReview: SurfaceReview = {
 
   // --- Event writes (attendee allowlist enforced) ---
   "calendar.events.insert":                { decision: "allow", inspect: inspectEventAttendees,
+                                              approval: { describe: "Create a Google Calendar event" },
                                               clientNote: ATTENDEE_NOTE },
   // update/patch also read the stored event (F1-2b): a guest's edit propagates
   // to the organiser's copy, and an edit to the user's own event notifies its
   // guests, so who organises it and who is already invited decide.
   "calendar.events.update":                { decision: "allow", inspect: inspectEventAttendees,
+                                              approval: { describe: "Update a Google Calendar event" },
                                               inspectUpstream: inspectStoredEvent,
                                               clientNote: ATTENDEE_NOTE + STORED_EVENT_CLAUSE },
   "calendar.events.patch":                 { decision: "allow", inspect: inspectEventPatch,
+                                              approval: { describe: "Update a Google Calendar event" },
                                               inspectUpstream: inspectStoredEventPatch,
                                               reasoning: "inspectEventPatch defers the attendee check of an attendees-only body (the RSVP shape) to inspectStoredEventPatch, which always runs after a non-deny: on the user's own event it applies the same check; on someone else's event it allows only an RSVP that changes the user's own responseStatus within a closed enum (orchestrator amendment §9), and denies anything else.",
                                               clientNote: ATTENDEE_NOTE + STORED_EVENT_CLAUSE + RSVP_CLAUSE },
@@ -244,9 +273,11 @@ export const surfaceReview: SurfaceReview = {
 
   // --- Elicit: external data in / irreversible ---
   "calendar.events.import":                { decision: "elicit", category: "external_data_flow",
+                                              approval: { describe: "Import an event into Google Calendar" },
                                               inspect: inspectEventImport,
                                               clientNote: ATTENDEE_NOTE_IMPORT },
-  "calendar.events.delete":                { decision: "elicit", category: "irreversible" },
+  "calendar.events.delete":                { decision: "elicit", category: "irreversible",
+                                              approval: { describe: "Delete a Google Calendar event" } },
 
   // --- Tier 3: always deny ---
   "calendar.acl.list":                     { decision: "deny", category: "capability_escalation",

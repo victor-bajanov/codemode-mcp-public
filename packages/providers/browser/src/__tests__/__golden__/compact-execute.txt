@@ -1,0 +1,20 @@
+IMPORTANT: this description may be truncated in your client — this may be all you ever see. Call the `docs` tool (no args, or a section name below) before your first request.
+
+## Response envelope
+codemode.request() never throws on non-2xx; it resolves to:
+  { success: boolean, status: number, result: unknown, errors: {code,message}[] }
+Check `.success` first — the payload is ALWAYS under `.result`, never top-level.
+  const r = await codemode.request({ method: "GET", path: "/..." });
+  if (!r.success) throw new Error(`HTTP ${r.status}: ${r.errors[0]?.message}`);
+  return r.result;
+
+## codemode.request(options) — complete field list (nothing else exists)
+method, path, query, body, contentType, rawBody, headers, bodyBase64, multipart, composed, returnAs (both need staging; disabled here).
+Binary body: use bodyBase64 or multipart — a raw Uint8Array/ArrayBuffer in body throws. Full reference: docs "request-options".
+
+## Availability
+A restricted op says so in its own `description` via an `ACCESS: ` line (plus a short `[ACCESS: …]` tag in `summary` if one exists). No marker = plainly available. Docs: "access".
+
+Raw CDP: POST /cdp/<Domain.method>, events via POST /events/poll. Stored sign-in: GET then POST /credentials/<host>/release (owner approval; read-only GET/HEAD).
+
+## Full docs: call `docs`. Sections: overview, envelope, request-options, search-strategy, access, body-modes, provider.

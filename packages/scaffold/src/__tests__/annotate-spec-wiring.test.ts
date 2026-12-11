@@ -38,6 +38,7 @@ const gmailSpec = JSON.parse(
 ) as Record<string, unknown>;
 
 const surfaceReview: SurfaceReview = {
+  "gmail.users.messages.trash": { decision: "elicit", category: "irreversible" },
   "gmail.users.settings.delegates.list": {
     decision: "deny",
     category: "capability_escalation",
@@ -46,7 +47,10 @@ const surfaceReview: SurfaceReview = {
 };
 
 /** Runs the agent's real init() and returns the spec it handed to codemode. */
-async function specPassedToCodemode(spec: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function specPassedToCodemode(
+  spec: Record<string, unknown>,
+  opts: { env?: Record<string, unknown>; props?: Record<string, unknown>; sessionId?: string } = {},
+): Promise<Record<string, unknown>> {
   const provider = {
     name: "test-provider",
     oauth: { scopes: [] },
@@ -59,16 +63,18 @@ async function specPassedToCodemode(spec: Record<string, unknown>): Promise<Reco
     env: Record<string, unknown>;
     props: Record<string, unknown>;
     ctx: {
+      id?: { name?: string };
       waitUntil: (p: Promise<unknown>) => void;
       storage: { get: (k: string) => Promise<unknown>; put: (k: string, v: unknown) => Promise<void> };
     };
     init: () => Promise<void>;
   };
-  agent.env = { LOADER: {}, DEPLOYMENT_NAME: "test-deployment" };
-  agent.props = {};
+  agent.env = { LOADER: {}, DEPLOYMENT_NAME: "test-deployment", ...(opts.env ?? {}) };
+  agent.props = opts.props ?? {};
   // init() records the session principal in DO storage (F-16).
   const storage = new Map<string, unknown>();
   agent.ctx = {
+    ...(opts.sessionId !== undefined ? { id: { name: `streamable-http:${opts.sessionId}` } } : {}),
     waitUntil: () => {},
     storage: { get: async (k) => storage.get(k), put: async (k, v) => void storage.set(k, v) },
   };
@@ -124,6 +130,28 @@ describe("mcp-agent-factory hands codemode an annotated spec", () => {
     expect(descriptionOf(gmailSpec, "gmail.users.settings.delegates.list")).not.toContain(
       SURFACE_REVIEW_MARKER,
     );
+  });
+
+  // secrev-cr M6 / CR finding 7: the ACCESS: lines advertise out-of-band
+  // approval only when `await_approval` is registered (binding AND principal
+  // AND session id), not on the binding alone.
+  it("with the binding, a principal and a session id, an elicit op's ACCESS: line names await_approval", async () => {
+    const passed = await specPassedToCodemode(gmailSpec, {
+      env: { APPROVALS: {} },
+      props: { userId: "u1" },
+      sessionId: "s-1",
+    });
+    expect(descriptionOf(passed, "gmail.users.messages.trash")).toContain("await_approval");
+  });
+
+  it.each([
+    ["no session id", { env: { APPROVALS: {} }, props: { userId: "u1" } }],
+    ["no principal", { env: { APPROVALS: {} }, props: {}, sessionId: "s-1" }],
+  ])("with the binding but %s, the ACCESS: line does not promise await_approval", async (_l, opts) => {
+    const passed = await specPassedToCodemode(gmailSpec, opts);
+    const d = descriptionOf(passed, "gmail.users.messages.trash");
+    expect(d).toContain(SURFACE_REVIEW_MARKER);
+    expect(d).not.toContain("await_approval");
   });
 
   it("never leaks reviewer-facing `reasoning` into a client-visible description", async () => {

@@ -14,7 +14,7 @@ variable "allowed_emails" {
 }
 
 # Blast radius: `allowed_emails` reaches every worker, so granting one tester
-# access to one deployment used to mean granting them /authorize on all six.
+# access to one deployment used to mean granting them /authorize on all nine.
 # They could then run an OAuth flow against, say, xero and hold a grant on
 # infra you pay for. This map keeps such grants scoped to the worker that
 # needs them.

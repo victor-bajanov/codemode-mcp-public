@@ -123,8 +123,28 @@ const ELICIT_TAIL = `requires interactive user approval; ${UNSUPPORTED_CLAUSE}`;
  */
 const ESCALATED_APPROVAL_CAVEAT = ` Where approval is required, ${UNSUPPORTED_CLAUSE}`;
 
-/** True when prose claims approval may be needed. */
-const MENTIONS_APPROVAL = /\bapprovals?\b/i;
+/** With the APPROVALS binding (Papers Please) the approval never fails as
+ *  `unsupported`: the request resolves to `approval_pending` and the user
+ *  approves on their own device. Kept in step with the `approvals` docs
+ *  section (descriptions/fragments.ts APPROVALS_BLOCK). */
+const OUT_OF_BAND_CLAUSE =
+  "may arrive out of band: the call returns `approval_pending`; " +
+  "call `await_approval`, then send the same request again.";
+
+const ELICIT_TAIL_OUT_OF_BAND = `requires the user's approval, which ${OUT_OF_BAND_CLAUSE}`;
+
+const ESCALATED_APPROVAL_CAVEAT_OUT_OF_BAND = ` Where approval is required, it ${OUT_OF_BAND_CLAUSE}`;
+
+/** True when prose claims approval may be needed. Exported for the provider
+ *  battery (testing.ts), which applies the same wording rule. */
+export const MENTIONS_APPROVAL = /\bapprovals?\b/i;
+
+/** Options for annotateSpecWithSurfaceReview. */
+export interface AnnotateOptions {
+  /** True only when the deployment has the APPROVALS binding. Default false:
+   *  today's wording, byte for byte. */
+  approvalsEnabled?: boolean;
+}
 
 const INSPECTED_CLAUSE =
   "each request is inspected at call time and may be refused";
@@ -165,7 +185,7 @@ interface Annotation {
 
 const NO_ANNOTATION: Annotation = { description: null, summary: null };
 
-function annotationFor(entry: SurfaceReviewEntry | undefined): Annotation {
+function annotationFor(entry: SurfaceReviewEntry | undefined, approvalsEnabled: boolean): Annotation {
   if (!entry) {
     return {
       description: "not on this server's reviewed surface, so calls always fail.",
@@ -186,13 +206,14 @@ function annotationFor(entry: SurfaceReviewEntry | undefined): Annotation {
   const note = entry.clientNote ? ` ${entry.clientNote}` : "";
 
   if (entry.decision === "elicit") {
+    const tail = approvalsEnabled ? ELICIT_TAIL_OUT_OF_BAND : ELICIT_TAIL;
     return inspected
       ? {
-          description: `${INSPECTED_CLAUSE} before any approval is sought; otherwise it ${ELICIT_TAIL}${note}`,
+          description: `${INSPECTED_CLAUSE} before any approval is sought; otherwise it ${tail}${note}`,
           summary: "conditional + approval",
         }
       : {
-          description: `${ELICIT_TAIL}${note}`,
+          description: `${tail}${note}`,
           summary: "approval required",
         };
   }
@@ -214,7 +235,11 @@ function annotationFor(entry: SurfaceReviewEntry | undefined): Annotation {
   return {
     description:
       `allowed, but ${INSPECTED_CLAUSE}.${note}` +
-      (escalates ? ESCALATED_APPROVAL_CAVEAT : ""),
+      (escalates
+        ? approvalsEnabled
+          ? ESCALATED_APPROVAL_CAVEAT_OUT_OF_BAND
+          : ESCALATED_APPROVAL_CAVEAT
+        : ""),
     summary: escalates ? "conditional + approval" : "conditional",
   };
 }
@@ -300,7 +325,9 @@ export interface AnnotatableSpec {
 export function annotateSpecWithSurfaceReview<S extends AnnotatableSpec>(
   spec: S,
   surfaceReview: SurfaceReview,
+  opts?: AnnotateOptions,
 ): S {
+  const approvalsEnabled = opts?.approvalsEnabled === true;
   const paths = spec.paths;
   if (!paths) return spec;
 
@@ -342,7 +369,7 @@ export function annotateSpecWithSurfaceReview<S extends AnnotatableSpec>(
         continue;
       }
 
-      const annotation = annotationFor(surfaceReview[candidate.operationId]);
+      const annotation = annotationFor(surfaceReview[candidate.operationId], approvalsEnabled);
 
       const originalDesc =
         typeof candidate.description === "string" ? candidate.description : "";

@@ -13,13 +13,20 @@ export interface TransferGateLike {
 export interface RunContext {
   runKey: object;
   signal: AbortSignal;
+  /** Approvals this run may create (`max`, EXECUTE_MAX_APPROVAL_REQUESTS)
+   *  and has created (`used`). Host-side only; taken synchronously right
+   *  before `requestApproval` (plan Behaviour 13). */
+  approvals: { max: number; used: number };
 }
+
+/** What the transfer gate needs of a run: its key and deadline signal. */
+export type TransferRun = Pick<RunContext, "runKey" | "signal">;
 
 /** Neither, or both: a gate is keyed by run, so it never comes without the
  *  run context (the type makes `transferGate` alone a compile error). */
 export type TransferGateDeps =
   | { transferGate?: undefined; currentRun?: undefined }
-  | { transferGate: TransferGateLike; currentRun: () => RunContext | undefined };
+  | { transferGate: TransferGateLike; currentRun: () => TransferRun | undefined };
 
 export type GateResult<T> = { ok: true; value: T } | { ok: false; status: 429; message: string };
 

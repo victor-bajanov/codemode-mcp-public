@@ -10,6 +10,18 @@ import { inspectRepeatingInvoiceDraft } from "./inspectors/repeating-invoices.js
 import { inspectContactWrite, inspectStoredContact } from "./inspectors/contacts.js";
 import { inspectAttachmentUpload } from "./inspectors/attachments.js";
 import { contactChange } from "./elicit-renderers.js";
+import { batchPaymentDisplay } from "./batch-payment.js";
+import { emailInvoiceDisplay, emailInvoiceRenderer } from "./email-invoice.js";
+import { employeeChange, payRunChange } from "./payroll-renderers.js";
+import { afterInvoiceAuthorise, inspectInvoiceUpdate, inspectStoredInvoiceUpdate, invoiceApproveRenderer } from "./invoice-approve.js";
+import {
+  inspectPaymentCreate,
+  inspectPaymentsCreate,
+  inspectPaymentTargets,
+  inspectPaymentsTargets,
+  MAX_PAYMENTS,
+  paymentRenderer,
+} from "./payments.js";
 
 import specJson from "./spec.json" with { type: "json" };
 
@@ -45,18 +57,28 @@ function buildReadAllows(): Record<string, { decision: "allow"; category: "stand
  *  and credit notes, with the resource's own array wrapper, id field, number
  *  field and article substituted in. `article` is explicit because "a invoice"
  *  is what interpolation produces. (Security review F2-4: Status is required on
- *  every item, and the stored document is read before an update.) */
+ *  every item, and the stored document is read before an update.)
+ *  `approvable` (updateInvoice only; plan 2026-12-03-xero-approve-and-pay §4.1)
+ *  rewrites the first sentence to except the status-only approval and appends
+ *  how to ask for it; `false` is byte for byte the note before that plan. */
 const draftStatusNote = (
   arrayKey: string,
   idField: string,
   numberField: string,
   article: string,
   label: string,
+  approvable = false,
 ): string =>
-  `Each item in \`${arrayKey}\` (or the flat by-id body) is status-gated: \`Status\` is required and ` +
-  `must be "DRAFT" or "SUBMITTED"; omitting it, or ANY other value (including the ` +
-  `AUTHORISED/VOIDED/DELETED transitions that are Xero's only way to post, void or delete ` +
-  `${article} ${label}), is denied. An item carrying \`${idField}\` is read from Xero before ` +
+  (approvable
+    ? `Each item in \`${arrayKey}\` (or the flat by-id body) is status-gated: \`Status\` is required and ` +
+      `must be "DRAFT" or "SUBMITTED" for an edit; omitting it, or ANY other value (including ` +
+      `VOIDED/DELETED, Xero's only way to void or delete ${article} ${label}), is denied, except the ` +
+      `approval below.`
+    : `Each item in \`${arrayKey}\` (or the flat by-id body) is status-gated: \`Status\` is required and ` +
+      `must be "DRAFT" or "SUBMITTED"; omitting it, or ANY other value (including the ` +
+      `AUTHORISED/VOIDED/DELETED transitions that are Xero's only way to post, void or delete ` +
+      `${article} ${label}), is denied.`) +
+  ` An item carrying \`${idField}\` is read from Xero before ` +
   `sending and is denied unless the stored ${label} is itself DRAFT or SUBMITTED; an item with no ` +
   `\`${idField}\` but a \`${numberField}\` is read by that number first and is denied if ` +
   `${article} ${label} with that number exists and is not a draft (\`${numberField}\` must be a ` +
@@ -66,10 +88,45 @@ const draftStatusNote = (
   `one item and a body \`${idField}\` must equal the path id. Nothing may sit beside ` +
   `\`${arrayKey}\`, and \`Status\` must be a string. The inline \`Contact\` may not carry bank, ` +
   `batch-payment, email, status, tax-number or contact-person details. \`SentToContact: true\` ` +
-  `is denied — it emails the ${label} to the contact. An empty payload is denied.`;
+  `is denied — it emails the ${label} to the contact. An empty payload is denied.` +
+  (approvable
+    ? ` To approve (post) a DRAFT or SUBMITTED ${label}, send only \`Status: "AUTHORISED"\` (as the flat ` +
+      `body or the one item in \`${arrayKey}\`, optionally with the path's \`${idField}\`): the stored ` +
+      `${label} is read first and must be DRAFT or SUBMITTED, then the user is asked for approval with ` +
+      `its number, type, contact, total, currency, due date and status shown. Any other field beside ` +
+      `\`Status: "AUTHORISED"\` is denied: edit the draft in one call, then authorise it in a separate call. ` +
+      `After the approved authorise, the ${label} is read once more: if its content changed since the ` +
+      `approval, it is not AUTHORISED, or it could not be read, the call still succeeds but its result ` +
+      `carries \`warnings\`; tell the user to review the ${label} in Xero and void it there if needed (it is ` +
+      `not voided automatically).`
+    : "");
 
 const INVOICE_NOTE = draftStatusNote("Invoices", "InvoiceID", "InvoiceNumber", "an", "invoice");
+/** updateInvoice: the draft rules plus the status-only approval (invoice-approve.ts). */
+const INVOICE_UPDATE_NOTE = draftStatusNote("Invoices", "InvoiceID", "InvoiceNumber", "an", "invoice", true);
 const CREDIT_NOTE_NOTE = draftStatusNote("CreditNotes", "CreditNoteID", "CreditNoteNumber", "a", "credit note");
+
+/** readPayments + the payment target hooks (payments.ts; plan
+ *  2026-12-03-xero-approve-and-pay §2.2, §4.1). */
+const PAYMENT_RULES =
+  "Each payment needs `Invoice` naming one invoice by `InvoiceID` (a Xero id) or `InvoiceNumber` " +
+  "(not both), `Account` naming the paying account by `AccountID` or `Code` (not both), `Date` " +
+  "(YYYY-MM-DD) and a positive `Amount` with at most 2 decimals; `Reference` is optional, " +
+  '`Status` may only be "AUTHORISED" and `IsReconciled` may only be false. Any other key is ' +
+  "denied, including `CreditNote`, `Prepayment`, `Overpayment` and `CreditNoteNumber` (only " +
+  "invoice payments are allowed), a top-level `InvoiceNumber` or `Code`, `PaymentID` and " +
+  "`BankAccountNumber`; so is a key spelt two ways, and the same invoice twice in one request. " +
+  "The invoices are read from Xero before approval is sought (at most 2 reads); an invoice that " +
+  "cannot be read or found, or an `InvoiceNumber` that more than one invoice has, is denied. The " +
+  "approval shows each invoice's number, contact and currency and the amounts against the amount " +
+  "due, and warns of an amount over the amount due and of an invoice that is not AUTHORISED or " +
+  "not in AUD.";
+const PAYMENT_NOTE =
+  "The body is one flat payment (a `Payments` list is denied here; use createPayments for several). " +
+  PAYMENT_RULES;
+const PAYMENTS_NOTE =
+  `The body is \`{ "Payments": [...] }\` with 1 to ${MAX_PAYMENTS} payments and nothing beside it. ` +
+  PAYMENT_RULES;
 
 /** inspectRepeatingInvoiceDraft + inspectStoredRepeatingInvoice (F2-2). */
 const REPEATING_NOTE =
@@ -172,12 +229,21 @@ const TIER_1_ALLOW_INSPECT_OR_BARE: SurfaceReview = {
                                                     inspectUpstream: inspectStoredInvoice, clientNote: INVOICE_NOTE },
   "xero.accounting.updateOrCreateInvoices":      { decision: "allow", inspect: inspectInvoiceDraft,
                                                     inspectUpstream: inspectStoredInvoice, clientNote: INVOICE_NOTE },
-  // updateInvoice (singular, by ID) shares the inspector. Xero has no separate
-  // delete/void operation — voiding/deleting flows through this endpoint by
-  // setting Status to VOIDED/DELETED, which the inspector denies (only allows
+  // updateInvoice (singular, by ID). Xero has no separate delete/void
+  // operation — voiding/deleting flows through this endpoint by setting Status
+  // to VOIDED/DELETED, which the draft inspector denies (only allows
   // Status ∈ {DRAFT, SUBMITTED}). The hook reads the PATH id's stored invoice.
-  "xero.accounting.updateInvoice":               { decision: "allow", inspect: inspectInvoiceDraft,
-                                                    inspectUpstream: inspectStoredInvoice, clientNote: INVOICE_NOTE },
+  // Plan 2026-12-03-xero-approve-and-pay §2.1: a status-only AUTHORISED body
+  // is escalated to an approval (elicit) after the stored invoice is read and
+  // found DRAFT or SUBMITTED; every other body goes to inspectInvoiceDraft /
+  // inspectStoredInvoice unchanged. The entry stays a static allow. After an
+  // approved authorise answered 2xx, the invoice is read once more and its
+  // fingerprint and status compared (§10, afterInvoiceAuthorise).
+  "xero.accounting.updateInvoice":               { decision: "allow", inspect: inspectInvoiceUpdate,
+                                                    inspectUpstream: inspectStoredInvoiceUpdate, elicit: invoiceApproveRenderer,
+                                                    afterApprovedWrite: afterInvoiceAuthorise,
+                                                    approval: { describe: "Approve (authorise) a Xero invoice" },
+                                                    clientNote: INVOICE_UPDATE_NOTE },
   // Credit notes mirror invoices exactly: bulk PUT/POST send { CreditNotes: [...] },
   // singular updateCreditNote (by ID) sends a flat object. Same Status lifecycle, so
   // the shared draft inspector gates them — only an explicit DRAFT/SUBMITTED is
@@ -194,9 +260,11 @@ const TIER_1_ALLOW_INSPECT_OR_BARE: SurfaceReview = {
   // history, attachments) are deliberately absent: denied "not in surface review".
   "xero.accounting.createContacts":              { decision: "allow", inspect: inspectContactWrite,
                                                     inspectUpstream: inspectStoredContact, elicit: contactChange,
+                                                    approval: { describe: "Change a Xero contact's payment or contact details" },
                                                     clientNote: CONTACT_NOTE },
   "xero.accounting.updateOrCreateContacts":      { decision: "allow", inspect: inspectContactWrite,
                                                     inspectUpstream: inspectStoredContact, elicit: contactChange,
+                                                    approval: { describe: "Change a Xero contact's payment or contact details" },
                                                     clientNote: CONTACT_NOTE },
   // Repeating-invoice templates (F2-2): draft-only, no send flags, stored template read.
   "xero.accounting.createRepeatingInvoices":         { decision: "allow", inspect: inspectRepeatingInvoiceDraft,
@@ -233,16 +301,44 @@ const TIER_1_ALLOW_INSPECT_OR_BARE: SurfaceReview = {
 // `deleteInvoice`/`voidInvoice`/`deleteContact`/`deleteBankTransaction`/`createEmployees` (plural).
 // Xero handles those mutations through Update operations on the same resources. Removed from
 // this list. Substituted: createBatchPayment (singular, real id) and createEmployee (singular).
+// The per-op `elicit` renderers and `displayUpstream` hooks below are display
+// only (plan 2026-12-03-xero-approval-cards, C2): they shape what the approval
+// shows and never change a decision, category, approval or clientNote.
+// The payment entries (createPayment, createPayments) are the exception: their
+// inspect and inspectUpstream decide (plan 2026-12-03-xero-approve-and-pay §2.2).
 const TIER_2_ELICIT: SurfaceReview = {
-  "xero.accounting.emailInvoice":                { decision: "elicit", category: "external_data_flow" },
-  "xero.accounting.createBatchPayment":          { decision: "elicit", category: "financial_legal" },
+  "xero.accounting.emailInvoice":                { decision: "elicit", category: "external_data_flow",
+                                                    approval: { describe: "Email a Xero invoice to its contact" },
+                                                    elicit: emailInvoiceRenderer, displayUpstream: emailInvoiceDisplay },
+  "xero.accounting.createBatchPayment":          { decision: "elicit", category: "financial_legal",
+                                                    approval: { describe: "Create a Xero batch payment" },
+                                                    displayUpstream: batchPaymentDisplay },
+  // Plan 2026-12-03-xero-approve-and-pay §2.2: invoice payments only. The
+  // inspector checks the shape (deny before any read); the hook reads every
+  // target invoice (at most 2 GETs), fails closed, and supplies the rows and
+  // facts the approval shows. deletePayment and createPaymentHistory stay
+  // absent (denied "not in surface review").
+  "xero.accounting.createPayment":               { decision: "elicit", category: "financial_legal",
+                                                    inspect: inspectPaymentCreate, inspectUpstream: inspectPaymentTargets,
+                                                    elicit: paymentRenderer,
+                                                    approval: { describe: "Record a payment against a Xero invoice" },
+                                                    clientNote: PAYMENT_NOTE },
+  "xero.accounting.createPayments":              { decision: "elicit", category: "financial_legal",
+                                                    inspect: inspectPaymentsCreate, inspectUpstream: inspectPaymentsTargets,
+                                                    elicit: paymentRenderer,
+                                                    approval: { describe: "Record payments against Xero invoices" },
+                                                    clientNote: PAYMENTS_NOTE },
   "xero.payroll.au.createEmployee":              { decision: "elicit", category: "persistent_state",
+                                                    approval: { describe: "Create a Xero payroll employee" }, elicit: employeeChange,
                                                     clientNote: payrollWriteScopeNote("payroll.employees", "employees") },
   "xero.payroll.au.updateEmployee":              { decision: "elicit", category: "persistent_state",
+                                                    approval: { describe: "Update a Xero payroll employee" }, elicit: employeeChange,
                                                     clientNote: payrollWriteScopeNote("payroll.employees", "employees") },
   "xero.payroll.au.createPayRun":                { decision: "elicit", category: "financial_legal",
+                                                    approval: { describe: "Create a Xero pay run" }, elicit: payRunChange,
                                                     clientNote: payrollWriteScopeNote("payroll.payruns", "pay runs") },
   "xero.payroll.au.updatePayRun":                { decision: "elicit", category: "financial_legal",
+                                                    approval: { describe: "Update a Xero pay run" }, elicit: payRunChange,
                                                     clientNote: payrollWriteScopeNote("payroll.payruns", "pay runs") },
 };
 

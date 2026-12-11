@@ -8,7 +8,7 @@ identity provider wired up — enough to run the deployment steps in the root
 
 ## What we're using and why
 
-This repo touches five Cloudflare product surfaces. Brief tour:
+This repo touches six Cloudflare product surfaces. Brief tour:
 
 | Surface | What it is | Why we use it |
 |---|---|---|
@@ -16,6 +16,7 @@ This repo touches five Cloudflare product surfaces. Brief tour:
 | **Durable Objects** | Stateful single-instance "objects" the Worker can address by id. Each instance is a coordination/state primitive. | One DO per MCP session — the `agents` library uses it to keep the MCP transport state, plus per-session SQLite for tool state. |
 | **Workers KV** | Eventually-consistent global key-value store. | Holds the OAuth grants and refresh tokens (`OAUTH_KV` binding), keyed by client/grant id. |
 | **Zero Trust → Access** | Identity-aware proxy in front of an app path. Browser hits Cloudflare first, gets challenged for SSO, only then reaches your Worker. | Gates `/authorize` so only your email through your allowed IdP can complete the OAuth dance and seed a grant. Note: `/mcp`, `/token`, `/callback`, `/register`, `/.well-known/*` are NOT gated — they need to be reachable by Claude.ai. |
+| **Browser Run** (Browser Rendering) | Remote headless Chromium driven over the Chrome DevTools Protocol (CDP). | Only the optional `browser` app uses it, over its REST CDP WebSocket with your own Cloudflare OAuth sign-in. See [the browser section](#optional--the-browser-provider-dev-only). |
 | **Workers Observability** | Structured log search over Worker invocations. | Used to grep audit events and debug MCP transport behavior. Each `wrangler.jsonc` opts in with `observability.enabled = true`. |
 
 Wrangler is the CLI that talks to all of the above. OpenTofu (in `infra/`)
@@ -211,6 +212,77 @@ Claude.ai: Settings → Connectors → Add custom MCP → URL
 
 The first connection runs the OAuth flow; subsequent calls use the stored
 grant in KV.
+
+## Optional — the browser provider (dev-only)
+
+The `browser` app gives sandbox code a remote Chromium on Browser Run,
+signed in to Cloudflare as you. It is dev-only until its live check passes:
+deploy `browser-dev` only. The root [`README.md`](../README.md) (section
+"App: `browser`") describes what it allows and how stored credentials work.
+Unlike the other apps, its upstream OAuth provider is Cloudflare itself.
+
+### Create a Cloudflare OAuth client
+
+1. Dashboard → **Manage Account** → **OAuth clients** → **Create**.
+   (Self-managed OAuth clients can also be created with the API; the
+   dashboard is simpler.)
+2. Name it, for example "Codemode browser (dev)", and make it **private**: a
+   private client serves members of the account it was created in.
+3. Response type `code`; grant types `authorization_code` and
+   `refresh_token`; token endpoint auth method `client_secret_post`.
+4. Redirect URL: `https://browser-dev.<your-subdomain>.workers.dev/callback`.
+5. Scopes: **Browser Run Write** (`browser-rendering.write`), **Account
+   Settings Read** (`account-settings.read`) and **User Details Read**
+   (`user-details.read`). The form has no `openid` or `offline_access`; the
+   provider asks for `offline_access` (accepted) and not for `openid`, which
+   Cloudflare refuses for self-managed clients.
+6. Save the client id and client secret, for example in a 1Password item.
+
+### Secrets and account
+
+The dev Worker needs three secrets: `CF_OAUTH_CLIENT_ID`,
+`CF_OAUTH_CLIENT_SECRET` and `COOKIE_ENCRYPTION_KEY` (any 32+ byte random
+string). They deliberately do not start with `CLOUDFLARE_`, because
+Wrangler reads variables with that prefix from its environment.
+
+At sign-in the Worker lists the accounts your Cloudflare login reaches. With
+one, it uses it. With several, sign-in fails until you set
+`BROWSER_ACCOUNT_ID` (the 32-character account id from Step 3) on the
+deployment. Keep it out of `wrangler.jsonc` and pass it at deploy time, for
+example with `npx wrangler deploy --env dev --var BROWSER_ACCOUNT_ID:<id>`
+from `apps/browser`. Pass it on every deploy: a deploy without it removes
+it.
+
+### Deploy with the upgrade script
+
+`scripts/upgrade/2026-12-08-browser-provider.sh` does the dev setup in one
+go, wrapped in `op run --env-file=infra/.env` like the bootstrap scripts:
+
+1. `tofu apply` for the `browser_dev` module, and the KV id pasted into
+   `apps/browser/wrangler.jsonc`;
+2. the two OAuth secrets, read from 1Password and piped into
+   `wrangler secret put` (only the missing ones, or both with
+   `--rotate-oauth-secret`), and `COOKIE_ENCRYPTION_KEY` if missing;
+3. `pnpm deploy:browser:dev`, or, with `BROWSER_ACCOUNT_ID` set in the
+   environment, `npx wrangler deploy --env dev --var
+   BROWSER_ACCOUNT_ID:<id>` from `apps/browser`, so the account id is kept.
+
+Set `BROWSER_OAUTH_OP_REF` to the `op://` reference of the 1Password item
+first (the script reads `<ref>/client_id` and `<ref>/client_secret`). Run it
+with `--dry-run` to see every command without changing anything. By default
+it touches `browser-dev` only; `--env-only=browser` targets prod. The
+script assumes Papers Please is deployed: it checks that `approvals-dev`
+and `vault-dev` exist, because the app binds them, and it prints the Papers
+Please configuration steps rather than running them.
+
+Without Papers Please, remove the `services` block from `env.dev` in
+`apps/browser/wrangler.jsonc` (a Worker that binds a missing service fails
+to deploy) and do the three steps by hand, as in Step 10. The browser then
+works as a plain remote browser, and the credential operations refuse.
+
+Then connect `https://browser-dev.<your-subdomain>.workers.dev/mcp` from
+your MCP client as in Step 11. The first connection signs you in to
+Cloudflare through the OAuth client above.
 
 ## Day-2 operations
 

@@ -27,6 +27,7 @@ import {
 import type { RunContext } from "../staging/gate-dep";
 import { SANDBOX_CONSOLE_PRELUDE } from "../sandbox-console";
 import { ToolError } from "../elicit";
+import { runGuardFor } from "../run-guard";
 import { annotateSpecWithSurfaceReview } from "../annotate-spec";
 import type { ApiProvider } from "../api-provider";
 
@@ -1210,6 +1211,62 @@ describe("createGuardedExecutor — per-execution denial budget (B-2)", () => {
         reason: "denial-budget-exceeded",
       },
     ]);
+  });
+
+  it("FIXED (run guard): run-stopped refusals count toward B-2 → handler called 32 times, calls 33–40 throw, one summary line", async () => {
+    const guard = runGuardFor({})!;
+    guard.stop();
+    let hits = 0;
+    const request = async () => {
+      hits++;
+      return guard.refusal();
+    };
+    const errors: Error[] = [];
+    const { base } = makeRecordingBase(async (providers) => {
+      const { request: req } = host(providers, "__openapiHost");
+      for (let i = 0; i < 40; i++) {
+        try {
+          await req!({ method: "POST", path: "/w" });
+        } catch (e) {
+          errors.push(e as Error);
+        }
+      }
+      return null;
+    });
+    const lines: unknown[] = [];
+    const guarded = createGuardedExecutor(base, {
+      stagingProvider: null,
+      docsProvider: DOCS_PROVIDER,
+      limits: { hostTimeoutMs: 10_000, maxUpstreamCalls: 1_000, maxDeniedCalls: 32 },
+      audit: (e) => lines.push(e),
+    });
+    await guarded.execute("c", [openapiHost(request)]);
+    expect(hits).toBe(32);
+    expect(errors).toHaveLength(8);
+    for (const e of errors) {
+      expect(e).toBeInstanceOf(ToolError);
+      expect(e.message).toMatch(/^too many refused requests in this execution/);
+    }
+    expect(lines.filter((l) => (l as { reason?: string }).reason === "denial-budget-exceeded")).toHaveLength(1);
+  });
+
+  it("REFUTED (run guard): a resolved upstream non-2xx envelope is not counted toward B-2", async () => {
+    let hits = 0;
+    const request = async () => {
+      hits++;
+      return { success: false, status: 404, result: null, errors: [{ code: 404, message: "not found" }] };
+    };
+    const { base } = makeRecordingBase(async (providers) => {
+      for (let i = 0; i < 10; i++) await host(providers, "__openapiHost").request!({});
+      return null;
+    });
+    const guarded = createGuardedExecutor(base, {
+      stagingProvider: null,
+      docsProvider: DOCS_PROVIDER,
+      limits: { hostTimeoutMs: 10_000, maxUpstreamCalls: 1_000, maxDeniedCalls: 2 },
+    });
+    await guarded.execute("c", [openapiHost(request)]);
+    expect(hits).toBe(10);
   });
 
   it("a new execute run starts with a fresh denial budget", async () => {

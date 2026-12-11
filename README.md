@@ -3,7 +3,7 @@
 # codemode-mcp
 
 Cloudflare Worker MCP servers that expose third-party SaaS APIs (Gmail +
-Google Calendar, Xero, Optical, …) to MCP clients (Claude.ai, Claude Code, etc) using Cloudflare's
+Google Calendar, Xero, Optical, a remote browser, …) to MCP clients (Claude.ai, Claude Code, etc) using Cloudflare's
 **Code Mode** pattern: each provider ships a `search` / `execute` pair and
 the client writes JavaScript that runs in a sandboxed sub-Worker, instead
 of issuing one MCP tool call per API operation.
@@ -52,6 +52,13 @@ repo wraps them into a turn-key, single-operator **provider scaffold**:
   and consent screen — reached over the shared `www.googleapis.com` origin.
   The Optical provider fronts a self-hosted Optical scheduling backend; point
   it at your own Optical deployment.
+- **Browser provider** — sandbox
+  code drives a Cloudflare Browser Run browser over raw CDP, through the
+  same surface review as every other provider, signed in to your own
+  Cloudflare account. With the optional Papers Please bindings it can
+  inject a stored cookie or header for one site after you approve it on
+  your phone, without the value reaching the model. See
+  [App: `browser`](#app-browser).
 
 The whole stack is designed for personal/operator-of-one use: OAuth tokens
 live in a per-app KV namespace and the MCP endpoint is fronted by
@@ -69,12 +76,16 @@ apps/
   gmail/                  deployable Worker — Gmail
   xero/                   deployable Worker — Xero (Demo Company)
   optical/                deployable Worker — Optical scheduler (your own Optical deployment)
+  browser/                deployable Worker — remote browser (Cloudflare Browser Run)
 packages/
   scaffold/               provider-agnostic Worker scaffold (OAuth, MCP agent,
-                          request-handler, audit, elicitation)
+                          request-handler, audit, elicitation, approval gate,
+                          secret release)
   providers/gmail/        Gmail provider definition + surface review + spec
   providers/xero/         Xero provider definition + surface review + spec
   providers/optical/      Optical provider definition + surface review + spec
+  providers/browser/      Browser provider: CDP spec generated from the protocol,
+                          surface review, CDP proxy, credential injector
   shared/                 cross-package types (surface review, elicit)
   spec-loaders/           OpenAPI spec ingestion (Google Discovery, Xero merge)
 infra/                    OpenTofu — KV namespace + Cloudflare Access policy
@@ -261,6 +272,123 @@ Short version:
 4. `pnpm --filter @apps/optical deploy`, or run
    [`scripts/bootstrap-optical.sh`](./scripts/bootstrap-optical.sh) to do the
    Tofu apply, KV-id paste, secrets, and deploy for prod + dev in one go.
+
+### App: `browser`
+
+**Live-checked on `browser-dev`.** The provider passed its live check on a
+real Browser Run session on 2026-12-09. The prod Worker is configured, but
+its credential operations are refused until Papers Please prod lists it.
+
+The browser provider gives sandbox code a remote Chromium on
+[Cloudflare Browser Run](https://developers.cloudflare.com/browser-rendering/),
+driven over raw CDP. Every CDP command is an operation
+(`POST /cdp/<Domain.method>`) in a spec generated from the pinned
+`devtools-protocol` package, so `search`, the surface review, the run guard
+and the audit log work as they do for any other provider. The Worker opens
+the CDP WebSocket with **your own Cloudflare OAuth sign-in**, so the browser
+runs in your own account.
+
+What the surface review allows and refuses:
+
+- **Never available**: request interception (`Fetch.*` and the older
+  interception commands; the host owns `Fetch` to inject credentials),
+  `Tracing.*`, `Extensions.*`, TLS certificate overrides,
+  `Target.exposeDevToolsProtocol`, DevTools frontends
+  (`Target.openDevTools`, `getDevToolsTarget`), and Browser Run's own
+  `Cloudflare.*` domain (no Live View URL is ever returned; session
+  recording stays off).
+- **Denied**: cookie readers and writers, browser-target attachment and
+  tethering, local file inputs and app launches, and a few target commands.
+  Navigation to local files, privileged schemes and loopback hosts is
+  refused. `Target.createBrowserContext` with a proxy is denied.
+- **Allowed**: everything else, including `Runtime.evaluate`, screenshots
+  and PDFs. Every CDP result and event is redacted (the values of
+  `Cookie`, `Set-Cookie`, `Authorization`, `Proxy-Authorization` and any
+  injected header, cookie values, raw header text) and scrubbed of any
+  released value before it reaches the model. CDP errors come back as fixed
+  text by code.
+- Events are read with `POST /events/poll` from a bounded buffer (500
+  events or 2 MiB).
+
+**Stored credentials (optional).** With `APPROVALS` and `VAULT` bound to
+Papers Please (see [Out-of-band approval](#out-of-band-approval-optional)),
+sandbox code can sign the browser in to one site with a credential from your
+vault:
+
+1. `GET /credentials/<host>` finds the single vault entry whose locator is
+   exactly that host. None or several is refused: keep exactly one entry
+   per host. Entry labels never reach the model.
+2. `POST /credentials/<host>/release` needs your approval on your phone
+   (its own `execute` run; then `await_approval` and the same request
+   again). The vault releases the entry. The provider adds its `header:`
+   fields, and its `cookie:` fields as part of the request's `Cookie`
+   header, only to HTTPS GET and HEAD requests for that exact host,
+   checked on every request and every redirect hop. Credential cookies are
+   never written to the browser's cookie jar, so they are never sent on a
+   WebSocket connection or to another host. If the site rotates its
+   session cookie, the rotated value is sent from then on instead of the
+   stored one. Entries with password or untagged fields are refused.
+   Before asking the vault, the release closes every open page that is not
+   on the granted site (blank pages included) and opens a fresh blank page
+   if none is left.
+3. While the credential is held, the browser loads pages only from the
+   granted site: hosts whose registrable domain, from Chrome's own Public
+   Suffix List vendored at the pinned Chrome version, is the granted host's
+   (for example any `*.example.com` for `app.example.com`; a host under a
+   deeper shared-hosting suffix, such as `*.s3.amazonaws.com` for a grant on
+   an `amazonaws.com` host, is another site). Navigations, popups, iframes
+   and redirects to any other site fail with `net::ERR_BLOCKED_BY_CLIENT`,
+   so no other site's page runs while the credential is live; to visit
+   other sites, end it with `POST /browser/close`. A tab left on a blocked
+   site is closed at the next credentialed request from any other tab
+   unless it is first navigated back to the granted site (allowed while it
+   is the only page off the site). Releases run one at a time. Requests to the granted
+   host, and to the other hosts of its site, are read-only (GET and HEAD
+   only); at most 1,000 requests per approval go to that host; cross-origin
+   fetch or XHR requests do not get the credential. WebSocket connections
+   are not limited (Chrome's request interception never sees them): they
+   carry no stored credential, but may carry cookies the site set itself,
+   and the approval screen says so.
+   Revoking the approval, or the approval expiring, closes the whole browser.
+
+Accepted residual risk: screenshots and PDFs cannot be scrubbed, so a page
+that displays the credential shows it to the model. Without the bindings
+the browser works as a plain remote browser and the credential operations
+refuse.
+
+Setup (dev):
+
+1. **Create a Cloudflare OAuth client** in the dashboard (Manage Account →
+   OAuth clients → Create), private to your account, grant types
+   `authorization_code` and `refresh_token`, token auth method
+   `client_secret_post`, redirect URL
+   `https://browser-dev.<your-subdomain>.workers.dev/callback`. The provider
+   asks for `offline_access`, `browser-rendering.write`,
+   `account-settings.read` and `user-details.read`
+   (`packages/providers/browser/src/oauth.ts`).
+2. **Secrets** on the dev Worker: `CF_OAUTH_CLIENT_ID`,
+   `CF_OAUTH_CLIENT_SECRET` and `COOKIE_ENCRYPTION_KEY`. The names avoid
+   `CLOUDFLARE_*`, which Wrangler reads from the environment.
+3. **Account**: the account is discovered at sign-in. If your sign-in
+   reaches several accounts, set `BROWSER_ACCOUNT_ID` on the deployment
+   (for example with `--var`); it is not committed. Pass it on every
+   deploy (the upgrade script does so when `BROWSER_ACCOUNT_ID` is set in
+   the environment); a deploy without it removes it.
+4. **Deploy**: the upgrade script
+   `scripts/upgrade/2026-12-08-browser-provider.sh` runs the dev KV
+   `tofu apply`, pastes the KV id, sets missing secrets from 1Password and
+   runs `pnpm deploy:browser:dev`. It runs `browser-dev` only unless given
+   `--env-only=browser`; try `--dry-run` first. It expects the Papers
+   Please Workers to exist and prints the Papers Please steps rather than
+   running them. Without Papers Please, remove the `services` block from
+   the env in `apps/browser/wrangler.jsonc` (a Worker that binds a missing
+   service fails to deploy) and set the secrets and deploy by hand.
+5. **Connect** `https://browser-dev.<your-subdomain>.workers.dev/mcp` from
+   your MCP client.
+
+`VAULT` props carry `contract: 2` (`VAULT_CONTRACT`), not the approvals
+contract's `1`; the config check `vaultBindingProblems` (in
+`@local/scaffold/testing`) enforces it with the `APPROVALS` rules below.
 
 ### Deploying a dev variant
 
@@ -648,8 +776,9 @@ No new var; the change takes effect on the next deploy of the Xero app.
   `BatchPayments`, `EmailAddress`, `ContactStatus`, `TaxNumber` or
   `ContactPersons`, or one that changes `Name` or `XeroNetworkKey`,
   now needs interactive approval: the stored contact is read first and
-  the dialog shows the old and new value of each field. On Claude.ai,
-  which cannot elicit, these edits (renames included) are denied. Other
+  the dialog shows the old and new value of each field. On a client that
+  cannot elicit (Claude.ai until November 2026; see "Out-of-band approval"),
+  these edits (renames included) are denied. Other
   edits (address, phones, defaults) are allowed as before.
 - Such an edit must be the only contact in its request, may carry at
   most 3 `ContactPersons`, and each value must fit the dialog (old and
@@ -715,15 +844,15 @@ could be replayed, that staging left no audit line, that sandbox code
 could print lines indistinguishable from `AUDIT` lines, and that several
 refusals and failed sends were not audited. Operator detail is in
 [`packages/scaffold/SECURITY.md`](./packages/scaffold/SECURITY.md) §7.12.
-Nothing here asks for approval, so Claude.ai (which cannot elicit)
-behaves the same as other clients.
+Nothing here asks for approval, so a client that cannot elicit behaves the
+same as other clients.
 
 **New optional vars** (positive integers; omit for the default):
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `STAGING_FETCH_MAX_USES` | `5` | Public `/staging/fetch` downloads allowed per staged file within `STAGING_FETCH_TTL_SECONDS`. There is no unlimited setting; `0` or a non-integer is a configuration error. A strict deployment can set `1` with a short `STAGING_FETCH_TTL_SECONDS`. |
-| `EXECUTE_MAX_DENIED_CALLS` | `32` | Refused calls one sandbox run may make (a `codemode.request` or staging call that rejects, or a staging call answering `ok: false`). Past it, every further call from that run is refused with "too many refused requests in this execution" and one `denial-budget-exceeded` audit line. |
+| `EXECUTE_MAX_DENIED_CALLS` | `32` | Refused calls one sandbox run may make (a `codemode.request` or staging call that rejects, or a staging call answering `ok: false`). Past it, every further call from that run is refused with "too many refused requests in this execution" and one `denial-budget-exceeded` audit line. A request the run guard refuses with `approval_run_stopped` also counts. |
 
 **Upgrading.** Migration `0003_owner.sql` adds `owner` and `fetch_count`
 to the staging table and must be applied to each deployment's remote
@@ -782,8 +911,12 @@ optical app has no staging table and needs only its ordinary deploy.
   by reason only; a name the runtime would reject is now a clean error
   instead of a raw `TypeError`.
 - A host-assembled send writes an extra `allow` line with
-  `phase: "dispatch"` before the body goes out; consumers counting one
-  line per request should skip it. A request whose send or response
+  `phase: "dispatch"` before the body goes out. An approved write whose
+  post-write check (`afterApprovedWrite`, e.g. Xero's invoice authorise)
+  returns warnings writes an extra `allow` line with
+  `phase: "post-write"` after its outcome line (a check, not a second
+  send). Consumers counting one line per request should skip every line
+  that carries `phase`. A request whose send or response
   handling fails writes an `allow` line with `outcome: "failed"` and a
   fixed `reason` (`transfer-aborted`, `transfer-timeout`,
   `upstream-request-failed`, ...). Refusals that used to leave no line
@@ -938,6 +1071,67 @@ live check after upgrading a dev deployment, run the drafts-only
 staging ladder in
 [`scripts/harnesses/README.md`](./scripts/harnesses/README.md).
 
+## Out-of-band approval (optional)
+
+Operations a provider's surface review marks `elicit` need the user's
+approval. Out of the box that approval is an MCP form dialog, so a client
+that cannot show one is denied those operations.
+Claude.ai could not show one until November 2026. On 2026-11-24 Anthropic
+announced elicitation (a form or a link) as generally available in Claude and
+Claude Code for Pro, Max and Ultra plans, rolling out to Team and Enterprise.
+The scaffold shows the form wherever a client declares support, but this has
+not been checked from Claude.ai against these deployments. The announcement
+does not cover Cowork or scheduled sessions.
+
+A deployment can instead bind `APPROVALS` to a Papers Please approvals
+Worker. Papers Please is a **separate project under its own licence**
+([`victor-bajanov/papers-please-public`](https://github.com/victor-bajanov/papers-please-public)).
+The scaffold uses only its contract package (`@papers-please/contract`,
+Apache-2.0), which is vendored under [`vendor/`](./vendor/). The binding
+is **optional**: without it there is no `await_approval` tool, and
+approval works as above (the form dialog, or a denial).
+
+With the binding, a gated call is not sent. It resolves to
+`approval_pending`, and the user approves on their phone (push, then a
+passkey). The model waits with the `await_approval` tool, then sends the
+same request again. The grant covers that exact request once, so a
+changed byte asks again — build such a request so that it is
+byte-identical when re-sent (no random or time-based value in the
+body). The form dialog is not used. If the approvals Worker is
+unreachable or misconfigured, gated calls are denied, never allowed.
+
+```jsonc
+// wrangler.jsonc, inside the env that should use it
+"services": [
+  {
+    "binding": "APPROVALS",
+    "service": "<your-approvals-worker>",
+    "entrypoint": "ProviderApi",
+    "props": { "contract": 1, "deployment": "<DEPLOYMENT_NAME>", "provider": "<provider>", "tenant": "<your-tenant>" }
+  }
+]
+```
+
+`props.deployment` must equal that env's `DEPLOYMENT_NAME`, and the
+approvals Worker must list the same deployment, or it refuses every call.
+Wrangler does not inherit `services` across envs, so add the block to
+each env that should use it. The config check `approvalsBindingProblems`
+(in `@local/scaffold/testing`) expects the Worker to be `approvals-dev`
+with a `-dev` tenant in `env.dev`, and exactly `approvals` with a
+non-`-dev` tenant everywhere else. `EXECUTE_MAX_APPROVAL_REQUESTS` (default
+`1`) caps the approvals one `execute` run may create; put each operation
+that needs approval in its own run. The security detail (digests,
+replay, the fail-closed table, residual risks) is in
+[`packages/scaffold/SECURITY.md`](./packages/scaffold/SECURITY.md) §7.15.
+
+A provider that uses stored secrets (so far only the browser provider) also
+binds `VAULT` to Papers Please's vault Worker, entrypoint `ConsumerApi`,
+with `props.contract` set to `VAULT_CONTRACT` (2) and the same tenant as
+`APPROVALS`. `VAULT` without `APPROVALS` is refused by the config check and,
+at run time, releases nothing. Released values are held in memory only,
+while the grant stays valid (re-checked every lease period), and scrubbed
+from everything that reaches the model (`packages/scaffold/src/secrets/`).
+
 ## Adding a new provider
 
 1. Create `packages/providers/<name>/` mirroring `gmail`, `xero`, or `optical`:
@@ -957,5 +1151,6 @@ staging ladder in
 - `docs/cloudflare-getting-started.md` — onboarding for Cloudflare newcomers.
 - `apps/xero/README.md` — worked example of per-app setup.
 - `apps/optical/README.md` — Optical setup against your own Optical deployment.
+- `apps/browser/README.md` — browser provider setup.
 - `infra/README.md` — OpenTofu stack detail.
 - `packages/scaffold/SECURITY.md` — security model + the audit/redaction defaults.

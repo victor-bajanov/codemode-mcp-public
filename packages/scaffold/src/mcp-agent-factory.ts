@@ -37,7 +37,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { DynamicWorkerExecutor, normalizeCode } from "@cloudflare/codemode";
 import { openApiMcpServer } from "@cloudflare/codemode/mcp";
 import { z } from "zod";
-import type { ApiProvider } from "./api-provider";
+import type { ApiProvider, TransportContext, TransportRun, UpstreamTransport } from "./api-provider";
 import { annotateSpecWithSurfaceReview } from "./annotate-spec";
 import { buildProviderDocs, type DocSection } from "./descriptions/docs";
 import {
@@ -61,14 +61,38 @@ import {
 // description-budget plan) so existing import sites and tests keep working.
 export { RESPONSE_CHAR_CAP, buildSearchStrategyBlock } from "./descriptions/fragments";
 import { resolveEndpoints } from "./config";
-import { handleUpstreamRequest, type HandleArgs, type UpstreamCtx } from "./request-handler";
+import {
+  APPROVAL_REFUSAL_MESSAGES,
+  handleUpstreamRequest,
+  type HandleArgs,
+  type UpstreamCtx,
+} from "./request-handler";
+import { APPROVAL_RUN_STOPPED_CODE } from "./run-guard";
 import { ToolError } from "./elicit";
 import {
+  DEFAULT_EXECUTE_MAX_APPROVAL_REQUESTS,
   DEFAULT_EXECUTE_MAX_DENIED_CALLS,
   readExecutionLimits,
   type ExecutionLimits,
 } from "./execution-limits";
+import {
+  ApprovalUnavailable,
+  approvalGate,
+  sessionRefOf,
+  type ApprovalGate,
+  type CallerClaim,
+  type ProviderApi,
+} from "./approval";
+import {
+  ApprovalMemory,
+  AWAIT_APPROVAL_DESCRIPTION,
+  AWAIT_APPROVAL_TOOL_NAME,
+  awaitApprovalInputShape,
+  createAwaitApproval,
+} from "./approval/await-approval";
 import { createAuditSink, type AuditSink } from "./audit";
+import { REDACTED, scrubDeep, scrubber } from "./secrets/scrub";
+import type { Caller, ConsumerApi } from "@papers-please/contract";
 import { principalOf } from "./principal";
 import { SANDBOX_CONSOLE_PRELUDE } from "./sandbox-console";
 import type { TokenBrokerStub } from "./token-broker";
@@ -112,6 +136,17 @@ export interface ProviderEnv extends Record<string, unknown> {
   // Refused calls per execute run before the rest are refused unseen (B-2);
   // unset uses the default (32).
   EXECUTE_MAX_DENIED_CALLS?: string;
+  // Approvals one execute run may create (Papers Please, plan Behaviour 13);
+  // unset uses the default (1).
+  EXECUTE_MAX_APPROVAL_REQUESTS?: string;
+  /** Papers Please `ProviderApi` service binding (integration design §2.2).
+   *  Its presence is the only switch (plan Behaviour 1): absent, every
+   *  surface and behaviour is today's, byte for byte. */
+  APPROVALS?: ProviderApi;
+  /** Papers Please `ConsumerApi` (vault) service binding (browser provider
+   *  plan §2.2). Read only by a provider's transport (`vaultClient`); the
+   *  factory itself never touches it. */
+  VAULT?: ConsumerApi;
 }
 
 /**
@@ -385,6 +420,56 @@ export function pickSandboxCtx(ctx: unknown): UpstreamCtx {
  *  object. codemode forwards only the first argument of `request`, so the
  *  ctx object itself carries the association (a WeakMap: nothing on the
  *  object the sandbox could forge or read). */
+/** The resolved (not thrown) refusal codes that count toward
+ *  EXECUTE_MAX_DENIED_CALLS: the run guard's, and every approval refusal
+ *  (plan Behaviour 13, decision 16). `approval_pending` is deliberately not
+ *  here: a pending result is not a denial. */
+const COUNTED_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  APPROVAL_RUN_STOPPED_CODE,
+  "approval_one_per_run",
+  ...Object.keys(APPROVAL_REFUSAL_MESSAGES),
+]);
+
+/** True for a refusal envelope the handler resolves with (one of
+ *  COUNTED_REFUSAL_CODES). Upstream error codes are numeric, and these
+ *  envelopes have `status: 0`, so an upstream body cannot match. */
+function isCountedRefusalEnvelope(out: unknown): boolean {
+  if (out === null || typeof out !== "object") return false;
+  const o = out as { success?: unknown; status?: unknown; errors?: unknown };
+  if (o.success !== false || o.status !== 0 || !Array.isArray(o.errors)) return false;
+  const first = o.errors[0] as { code?: unknown } | undefined;
+  return typeof first?.code === "string" && COUNTED_REFUSAL_CODES.has(first.code);
+}
+
+/** Takes one of the run's approval slots: true at most `max` times per run.
+ *  Synchronous, so calls launched together (`Promise.all`) cannot each take
+ *  one. A malformed counter gives no slot. */
+export function takeApprovalSlot(approvals: { max: number; used: number }): boolean {
+  if (!Number.isSafeInteger(approvals.max) || approvals.max <= 0) return false;
+  if (!Number.isSafeInteger(approvals.used) || approvals.used < 0) return false;
+  if (approvals.used >= approvals.max) return false;
+  approvals.used++;
+  return true;
+}
+
+/**
+ * The gate as the factory hands it to the request handler: a `require`
+ * without a per-run slot function is denied before any RPC (fail closed,
+ * secrev-c4 #3). A second layer: the core gate denies too, but only after
+ * a failed redeem (secrev-c6 #1). A miswired caller can never turn the
+ * per-run cap off, it only denies.
+ */
+export function requireApprovalSlot(gate: ApprovalGate): ApprovalGate {
+  return {
+    require(input) {
+      if (typeof input.takeSlot !== "function") return Promise.reject(new ApprovalUnavailable());
+      return gate.require(input);
+    },
+    reportOutcome: (a) => gate.reportOutcome(a),
+    getApproval: (a) => gate.getApproval(a),
+  };
+}
+
 const RUN_CONTEXT = new WeakMap<object, RunContext>();
 
 /** The execute run a `codemode.request` ctx came from, if any. */
@@ -434,11 +519,15 @@ export function createGuardedExecutor(
      *  the staging capabilities write their own lines; this sink only ever
      *  receives `reason: "denial-budget-exceeded"`, once per run. */
     audit?: AuditSink;
+    /** With an upstream transport only: opens one run's scrub scope
+     *  (`transport.beginRun`). Its presence turns on the exit scrub of
+     *  `scrubbedExecute`; absent, every run is exactly as before. */
+    beginRun?: () => TransportRun;
   },
 ): SandboxExecutor {
   const { stagingProvider, docsProvider, limits, audit } = opts;
   const maxDeniedCalls = limits.maxDeniedCalls ?? DEFAULT_EXECUTE_MAX_DENIED_CALLS;
-  return {
+  const guarded: SandboxExecutor = {
     execute: async (code, providersOrFns) => {
       // C-2 (wave-4 review): refuse code codemode would splice in raw. Its
       // normalizeCode falls back to inserting the source verbatim when acorn
@@ -492,7 +581,11 @@ export function createGuardedExecutor(
       // transfer in flight when the deadline fires (D3a); the key is the
       // transfer gate's per-run identity (D8).
       const runController = new AbortController();
-      const runCtx: RunContext = { runKey: {}, signal: runController.signal };
+      const runCtx: RunContext = {
+        runKey: {},
+        signal: runController.signal,
+        approvals: { max: limits.maxApprovalRequests ?? DEFAULT_EXECUTE_MAX_APPROVAL_REQUESTS, used: 0 },
+      };
       const wrapUpstream =
         (fn: (...args: unknown[]) => Promise<unknown>, staging: boolean) =>
         async (...args: unknown[]): Promise<unknown> => {
@@ -555,6 +648,11 @@ export function createGuardedExecutor(
           typeof out === "object" &&
           (out as { ok?: unknown }).ok === false
         ) {
+          run.denied++;
+        } else if (!staging && isCountedRefusalEnvelope(out)) {
+          // A run-guard or approval refusal resolves instead of throwing,
+          // and writes a deny line: it counts like any other refusal.
+          // `approval_pending` does not (plan Behaviour 13).
           run.denied++;
         }
         return out;
@@ -627,6 +725,107 @@ export function createGuardedExecutor(
       }
     },
   };
+  const beginRun = opts.beginRun;
+  if (beginRun === undefined) return guarded;
+  return {
+    execute: (code, providersOrFns) => scrubbedExecute(beginRun, () => guarded.execute(code, providersOrFns)),
+  };
+}
+
+/** The fixed text that replaces a run's whole output when its exit scrub
+ *  cannot run (the transport's run handle failed). Never built from the
+ *  failure: that text could carry a value. */
+export const EXECUTE_OUTPUT_WITHHELD =
+  "The execution output was withheld because it could not be checked for stored credentials";
+
+/** What a run gets after destroy() when the session never created its
+ *  transport: no new transport is created for an ended session. */
+export const SESSION_ENDED_TEXT = "this MCP session has ended; reconnect";
+
+/** The fixed text that replaces a run's whole output when a value is held
+ *  and the result is longer than the sandbox's truncation point (sec-i 1):
+ *  a value cut at that point leaves a prefix no scrub can recognise, and
+ *  redacting by content would answer "is this a prefix of a secret?". The
+ *  decision depends only on the length and on whether any value is held. */
+export const EXECUTE_OUTPUT_TOO_LARGE =
+  "The execution output was withheld because it was too large to check for stored credentials. Return less output.";
+
+/** codemode 0.4.2's sandbox-side truncation (`__truncateResponse` in
+ *  createOpenApiSandboxCode) keeps the first 24,000 characters and appends
+ *  a footer; anything longer than this was truncated. Pinned with the rest
+ *  of codemode's shape by codemode-cap-drift. */
+const SANDBOX_TRUNCATE_AT = 24_000;
+
+/**
+ * The single exit of a sandbox run with a transport (browser provider plan
+ * §2.2 S1, Card C adjudication I-C2). The run's handle is opened before the
+ * code starts; its values are read only after the run has settled (a value
+ * released or purged during the run is included); the result, the error
+ * text and every log line are scrubbed with them; and only then is the
+ * handle ended, once, on every path. A failure of the handle withholds the
+ * whole output behind a fixed text. Never rejects.
+ */
+async function scrubbedExecute(
+  beginRun: () => TransportRun,
+  execute: () => Promise<SandboxExecuteResult>,
+): Promise<SandboxExecuteResult> {
+  let run: TransportRun;
+  try {
+    run = beginRun();
+  } catch (err) {
+    // The one throw with a model-facing meaning; the constant is returned,
+    // never the error's own message.
+    const ended = err instanceof ToolError && err.message === SESSION_ENDED_TEXT;
+    return { result: undefined, error: ended ? SESSION_ENDED_TEXT : EXECUTE_OUTPUT_WITHHELD };
+  }
+  try {
+    let out: SandboxExecuteResult;
+    try {
+      out = await execute();
+    } catch (err) {
+      // The guarded executor never rejects; this is a backstop, scrubbed
+      // below. Turning a hostile thrown value into text may itself throw.
+      try {
+        out = { result: undefined, error: err instanceof Error ? err.message : String(err) };
+      } catch {
+        out = { result: undefined, error: EXECUTE_OUTPUT_WITHHELD };
+      }
+    }
+    try {
+      return scrubSandboxResult(out, run.scrubValues());
+    } catch {
+      return { result: undefined, error: EXECUTE_OUTPUT_WITHHELD };
+    }
+  } finally {
+    try {
+      run.end();
+    } catch {
+      // The output is already scrubbed; a failing end must not undo that.
+    }
+  }
+}
+
+/** A copy of `out` with every value (and every form `scrub` knows) replaced
+ *  by `[redacted]`. A result longer than the sandbox's truncation point is
+ *  withheld whole (EXECUTE_OUTPUT_TOO_LARGE). Throws on a malformed value
+ *  list (the caller withholds). */
+function scrubSandboxResult(out: SandboxExecuteResult, values: readonly string[]): SandboxExecuteResult {
+  if (!Array.isArray(values) || !values.every((v) => typeof v === "string")) {
+    throw new TypeError("scrub values must be a list of strings");
+  }
+  if (values.length === 0) return out;
+  if (typeof out.result === "string" && out.result.length > SANDBOX_TRUNCATE_AT) {
+    return { result: undefined, error: EXECUTE_OUTPUT_TOO_LARGE };
+  }
+  const s = scrubber(values);
+  const scrubbed: SandboxExecuteResult = {
+    result: typeof out.result === "string" ? s(out.result) : scrubDeep(out.result, values),
+  };
+  if (out.error !== undefined) scrubbed.error = typeof out.error === "string" ? s(out.error) : REDACTED;
+  if (out.logs !== undefined) {
+    scrubbed.logs = Array.isArray(out.logs) ? out.logs.map((l) => (typeof l === "string" ? s(l) : REDACTED)) : [];
+  }
+  return scrubbed;
 }
 
 /** Version reported in MCP `serverInfo`. Single source of truth: the field
@@ -690,6 +889,73 @@ export function withSessionMismatchAs404(
   };
 }
 
+/** How long destroy() waits for `transport.close("session-end")` before it
+ *  tears the session DO down anyway. */
+export const TRANSPORT_CLOSE_TIMEOUT_MS = 10_000;
+
+const TRANSPORT_AUDIT_KEY = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/;
+const TRANSPORT_AUDIT_MAX_KEYS = 16;
+const TRANSPORT_AUDIT_MAX_STRING = 128;
+const AUDIT_DECISIONS: ReadonlySet<unknown> = new Set(["allow", "elicit", "deny"]);
+
+/**
+ * One audit line from a transport's `ctx.audit(fields)` (plan §2.3: fixed
+ * keys, no values). Kept: at most 16 keys that are short identifiers, with
+ * string (cut to 128 code units), finite number or boolean values; a string
+ * `decision` among allow/elicit/deny and a string `reason` are lifted onto
+ * the line, the rest goes under `transport`. A line without a decision is
+ * recorded as `deny`. Defence in depth: every string is scrubbed with the
+ * transport's live and purged values, and a key that a value changes is
+ * dropped; when the values cannot be read (a throw, or not a list of
+ * strings) every string, `reason` included, is `[redacted]` (fail closed).
+ */
+function transportAuditEntry(
+  fields: Record<string, string | number | boolean>,
+  transport: UpstreamTransport | undefined,
+): Parameters<AuditSink>[0] {
+  let values: readonly string[] = [];
+  let failClosed = false;
+  try {
+    const v: unknown = transport?.scrubValues() ?? [];
+    if (Array.isArray(v) && v.every((x) => typeof x === "string")) values = v as string[];
+    else failClosed = true;
+  } catch {
+    failClosed = true;
+  }
+  const s = scrubber(values);
+  const kept: Record<string, string | number | boolean> = {};
+  let decision: "allow" | "elicit" | "deny" = "deny";
+  let reason: string | undefined;
+  let n = 0;
+  const src = fields !== null && typeof fields === "object" ? fields : {};
+  for (const key of Object.keys(src)) {
+    if (n >= TRANSPORT_AUDIT_MAX_KEYS) break;
+    if (!TRANSPORT_AUDIT_KEY.test(key) || s(key) !== key) continue;
+    const raw: unknown = (src as Record<string, unknown>)[key];
+    let value: string | number | boolean;
+    if (typeof raw === "string") {
+      if (key === "decision" && AUDIT_DECISIONS.has(raw)) {
+        n++;
+        decision = raw as typeof decision;
+        continue;
+      }
+      value = failClosed ? REDACTED : s(raw).slice(0, TRANSPORT_AUDIT_MAX_STRING);
+    } else if (typeof raw === "boolean") value = raw;
+    else if (typeof raw === "number" && Number.isFinite(raw)) value = raw;
+    else continue;
+    n++;
+    if (key === "reason" && typeof value === "string") reason = value;
+    else kept[key] = value;
+  }
+  return {
+    method: "TRANSPORT",
+    path: "transport",
+    decision,
+    ...(reason !== undefined ? { reason } : {}),
+    transport: kept,
+  } as Parameters<AuditSink>[0];
+}
+
 /** Returns a constructor suitable for use as a Durable Object class.
  *  The returned class extends `McpAgent` and is parameterised by `provider`. */
 export function createProviderMcpAgent<
@@ -704,6 +970,79 @@ export function createProviderMcpAgent<
 
     /** Principal this session was bound to, as read in init() (F-16). */
     sessionPrincipal: string | null | undefined;
+
+    /** With the APPROVALS binding only: this session's memory of the
+     *  approvals it created (`await_approval`'s `action`, the audit `ref`
+     *  and `grant-display-changed`). In memory, best effort. */
+    approvalMemory: ApprovalMemory | undefined;
+
+    /** The session's upstream transport, once created (plan §2.3). In
+     *  memory only, like everything it holds. */
+    upstreamTransport: UpstreamTransport | undefined;
+
+    /** The session's audit sink, for lines written outside init(). */
+    transportAudit: AuditSink | undefined;
+
+    /** Set by destroy(): the session's transport is closed or closing. */
+    sessionEnded: boolean | undefined;
+
+    /** The memoised close phase of destroy(). */
+    transportClosing: Promise<void> | undefined;
+
+    /** Settle-tracking copies of the promises the transport handed to
+     *  `ctx.waitUntil`, drained by destroy() before the DO is torn down. */
+    transportPending: Set<Promise<void>> | undefined;
+
+    /** Closes the transport (bounded by TRANSPORT_CLOSE_TIMEOUT_MS) before
+     *  the DO is torn down; never creates one just to close it. A failed or
+     *  late close is audited with a fixed reason and never its text. */
+    async destroy(): Promise<void> {
+      const transport = this.upstreamTransport;
+      // From here on no transport is created (getTransport refuses), and a
+      // run racing the teardown reuses the closing one.
+      this.sessionEnded = true;
+      // Only the close phase is memoised: every call waits for it, and a
+      // retried destroy still re-runs the teardown.
+      if (transport !== undefined) this.transportClosing ??= this.closeTransportBounded(transport);
+      if (this.transportClosing !== undefined) await this.transportClosing;
+      return super.destroy();
+    }
+
+    /** `close("session-end")`, then every promise the transport handed to
+     *  `ctx.waitUntil` (chained ones included), within one budget of
+     *  TRANSPORT_CLOSE_TIMEOUT_MS. A rejecting close or the timer is audited
+     *  with a fixed reason and never its text; a rejection in a drained
+     *  promise is ignored. Never rejects. */
+    async closeTransportBounded(transport: UpstreamTransport): Promise<void> {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timedOut = new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), TRANSPORT_CLOSE_TIMEOUT_MS);
+      });
+      const pending = (this.transportPending ??= new Set());
+      let failure: string | undefined;
+      try {
+        const closed = (async () => {
+          try {
+            await transport.close("session-end");
+          } finally {
+            // Drained on a rejecting close too: a deferred releaseGrants
+            // must not be cut off by the teardown (rev-i R1).
+            while (pending.size > 0) await Promise.allSettled([...pending]);
+          }
+          return "closed" as const;
+        })();
+        // A close that loses the race may still reject later.
+        closed.catch(() => {});
+        if ((await Promise.race([closed, timedOut])) === "timeout") failure = "transport-close-timeout";
+      } catch {
+        failure = "transport-close-failed";
+      } finally {
+        clearTimeout(timer);
+      }
+      if (failure !== undefined) {
+        this.transportAudit?.({ method: "TRANSPORT", path: "transport", decision: "deny", reason: failure });
+      }
+    }
 
     /**
      * MCP sessions are Durable Objects named by `mcp-session-id`, and
@@ -773,9 +1112,103 @@ export function createProviderMcpAgent<
         ...(auditContext !== undefined ? { context: auditContext } : {}),
         waitUntil: this.ctx.waitUntil.bind(this.ctx),
       });
+      // A transport provider never gets staging: its upstream answers may
+      // carry a released credential, and nothing released may be persisted
+      // (browser provider plan, global invariants; staging writes R2/D1).
       const stagingBound = Boolean(
         this.env.STAGING_D1 && this.env.STAGING_R2 && this.env.STAGING_UPLOAD_ORIGIN,
-      );
+      ) && provider.createTransport === undefined;
+      // Papers Please (plan Behaviour 1): the binding's presence is the only
+      // switch. Without it nothing below reads the session id, builds a gate
+      // or registers a tool, and every HandleArgs object is today's.
+      const approvalsBound = this.env.APPROVALS !== undefined;
+      // The caller source is built when something needs it: the gate (the
+      // binding), or a provider's transport (browser provider plan §2.3,
+      // "the same caller source the gate uses"). Otherwise the session id is
+      // never read.
+      const callerSource = approvalsBound || provider.createTransport !== undefined ? await (async () => {
+        // sessionRef (plan Behaviour 9) is fixed for the session DO; without a
+        // session id the caller is null and the gate denies every gated call.
+        let sessionRef: string | null = null;
+        try {
+          sessionRef = await sessionRefOf(this.getSessionId());
+        } catch {
+          sessionRef = null;
+        }
+        const caller = (): CallerClaim | null => {
+          if (sessionPrincipal === null) return null;
+          // A principal without a session reference denies with its own audit
+          // reason (`no-session-ref`, CR finding 7), not `no-principal`.
+          if (sessionRef === null) return { principal: sessionPrincipal, sessionRef: null };
+          // Read per call: the client's name is only known after `initialize`.
+          // The gate cleans and bounds it (`clientLabelOf`).
+          let clientLabel: unknown;
+          try {
+            clientLabel = (this.server as McpServer).server.getClientVersion()?.name;
+          } catch {
+            clientLabel = undefined;
+          }
+          return {
+            principal: sessionPrincipal,
+            sessionRef,
+            ...(typeof clientLabel === "string" ? { clientLabel } : {}),
+          };
+        };
+        return { caller, hasSessionRef: sessionRef !== null };
+      })() : undefined;
+      const approvals = approvalsBound && callerSource ? (() => {
+        const memory = new ApprovalMemory();
+        const gate = approvalGate(this.env.APPROVALS, {
+          caller: callerSource.caller,
+          // An approval this session already surfaced (an identical re-send
+          // gets the live approval's own id back) is never cancelled
+          // (secrev-cr F1). Best effort: the memory is lost on eviction.
+          isKnownApproval: (id) => memory.actionOf(id) !== undefined,
+        });
+        if (gate === undefined) throw new Error("APPROVALS binding present but no gate");
+        this.approvalMemory = memory;
+        return {
+          gate: requireApprovalSlot(gate),
+          // The very instance the handler's slot wrapper forwards to: a
+          // transport gets this one (Card B adjudication, Card I note 1).
+          rawGate: gate,
+          memory,
+          hasSessionRef: callerSource.hasSessionRef,
+        };
+      })() : undefined;
+      // The session's upstream transport (plan §2.3): created on first use
+      // (never at init), one per session DO, bound to the instance so
+      // destroy() can close it.
+      const createTransport = provider.createTransport;
+      const getTransport = createTransport
+        ? (): UpstreamTransport => {
+            if (this.upstreamTransport === undefined && this.sessionEnded === true) {
+              throw new ToolError(SESSION_ENDED_TEXT);
+            }
+            this.upstreamTransport ??= createTransport({
+              env: this.env,
+              gate: approvals?.rawGate,
+              caller: (): Caller | null => {
+                const c = callerSource?.caller() ?? null;
+                return c !== null && c.sessionRef !== null ? { ...c } : null;
+              },
+              waitUntil: (p) => {
+                const pending = (this.transportPending ??= new Set());
+                const t: Promise<void> = Promise.resolve(p).then(
+                  () => {},
+                  () => {},
+                );
+                pending.add(t);
+                void t.then(() => pending.delete(t));
+                this.ctx.waitUntil(p);
+              },
+              audit: (fields) => sessionAudit(transportAuditEntry(fields, this.upstreamTransport)),
+            } satisfies TransportContext<Env>);
+            return this.upstreamTransport;
+          }
+        : undefined;
+      this.transportAudit = sessionAudit;
+      const maxApprovalRequests = limits.maxApprovalRequests ?? DEFAULT_EXECUTE_MAX_APPROVAL_REQUESTS;
       const baseExecutor = new DynamicWorkerExecutor({
         loader: this.env.LOADER,
         timeout: 70_000,
@@ -841,7 +1274,9 @@ export function createProviderMcpAgent<
       // dereferences this ref at call time. The ref is assigned synchronously
       // below — long before sandbox code can invoke
       // __stagingHost.stageFromUpstreamJson.
-      const buildUpstreamArgsRef: { current: (ctx: UpstreamCtx, run?: RunContext) => HandleArgs<P> } = {
+      const buildUpstreamArgsRef: {
+        current: (ctx: UpstreamCtx, run?: RunContext, opts?: { mayCreateApproval?: boolean }) => HandleArgs<P>;
+      } = {
         current: () => {
           throw new Error("buildUpstreamArgs not yet initialised");
         },
@@ -912,9 +1347,15 @@ export function createProviderMcpAgent<
                     // directly: the capability holds that slot until it has
                     // stored the file.
                     upstreamRequest: (ctx, lease?: { acquire(): Promise<void> }) => {
+                      // With the APPROVALS binding the inner request may
+                      // redeem a grant but never creates an approval: this
+                      // capability answers `{ ok: false }` without the
+                      // `approval` object, so the model could never await it
+                      // and the user would get a push nobody follows up.
                       const { transferGate: _gate, ...innerArgs } = buildUpstreamArgsRef.current(
                         ctx as unknown as UpstreamCtx,
                         run,
+                        { mayCreateApproval: false },
                       );
                       return handleUpstreamRequest({
                         ...innerArgs,
@@ -928,6 +1369,15 @@ export function createProviderMcpAgent<
           : null;
 
       const stagingEnabled = stagingProvider !== null;
+      // What the deployment ADVERTISES about approvals: the `ACCESS:` lines,
+      // the docs `approvals` section and the compact `execute` line. Tied to
+      // the same condition as `await_approval`'s registration below (CR
+      // finding 7) — the binding alone is not enough: without a session
+      // principal or a sessionRef the tool does not exist and every gated
+      // call is denied, so nothing may promise that route. The gate itself
+      // stays wired whenever the binding is there, so those calls deny
+      // instead of falling back to the form dialog.
+      const approvalsUsable = approvals !== undefined && sessionPrincipal !== null && approvals.hasSessionRef;
       // Annotate ONCE per Durable Object: the same object is handed to
       // openApiMcpServer and measured for the docs builder's search-strategy
       // section, so the sizes the docs state are the sizes of the spec the
@@ -935,11 +1385,12 @@ export function createProviderMcpAgent<
       const annotatedSpec = annotateSpecWithSurfaceReview(
         provider.spec as unknown as Record<string, unknown>,
         provider.surfaceReview,
+        ...(approvalsUsable ? [{ approvalsEnabled: true }] : []),
       );
       // One source of truth for the full documentation (spec D1): the `docs`
       // tool, the codemode://docs resource, and the __docsHost sandbox
       // capability below all read this object.
-      const providerDocs = buildProviderDocs(provider, stagingEnabled, annotatedSpec);
+      const providerDocs = buildProviderDocs(provider, stagingEnabled, annotatedSpec, approvalsUsable);
       const docsFn = (section?: DocSection): string => {
         if (section === undefined) return providerDocs.full;
         return (
@@ -960,6 +1411,9 @@ export function createProviderMcpAgent<
         docsProvider,
         limits,
         audit: sessionAudit,
+        // With a transport, each run's output is scrubbed at its exit with
+        // that run's own handle (Card C adjudication I-C2).
+        ...(getTransport ? { beginRun: () => getTransport().beginRun() } : {}),
       });
       // Single source of truth for the per-request HandleArgs object. Both
       // call sites (codemode `request` closure for execute(), and the
@@ -977,7 +1431,11 @@ export function createProviderMcpAgent<
       // Defence in depth for F-16: setName() above refuses a request whose
       // bearer resolves to a different principal; should props ever change
       // under a running session anyway, refuse to build upstream args for them.
-      const buildUpstreamArgs = (ctx: UpstreamCtx, run?: RunContext): HandleArgs<P> => {
+      const buildUpstreamArgs = (
+        ctx: UpstreamCtx,
+        run?: RunContext,
+        opts?: { mayCreateApproval?: boolean },
+      ): HandleArgs<P> => {
         const principal = principalOf(provider, this.props as P);
         if (principal !== this.sessionPrincipal) {
           throw new ToolError("MCP session principal changed; reconnect");
@@ -1026,6 +1484,26 @@ export function createProviderMcpAgent<
               }
             : {}),
           ...(run ? { runKey: run.runKey, signal: run.signal } : {}),
+          ...(getTransport ? { upstreamTransport: getTransport() } : {}),
+          // Only with the binding (plan Behaviour 1). The slot is the run's
+          // (plan Behaviour 13); without a run each call is its own run.
+          ...(approvals
+            ? (() => {
+                const counter = run?.approvals ?? { max: maxApprovalRequests, used: 0 };
+                const mayNotCreate = opts?.mayCreateApproval === false;
+                return {
+                  approvalGate: approvals.gate,
+                  providerName: provider.name,
+                  approvalSlot: mayNotCreate ? () => false : () => takeApprovalSlot(counter),
+                  // Says why there is no slot, so the refusal and the audit
+                  // line name the real reason (CR finding 2).
+                  ...(mayNotCreate ? { mayCreateApproval: false } : {}),
+                  onApprovalCreated: (approvalId: string, action: string, requestDigest: string, displayDigest: string) =>
+                    approvals.memory.remember(approvalId, action, requestDigest, displayDigest),
+                  recallApproval: (requestDigest: string) => approvals.memory.recall(requestDigest),
+                };
+              })()
+            : {}),
           audit: {
             waitUntil: this.ctx.waitUntil.bind(this.ctx),
             ...(provider.audit?.principalIdAccessor
@@ -1064,10 +1542,14 @@ export function createProviderMcpAgent<
         // The sandbox ctx is whitelisted (D11) — the internal
         // `bypassTruncate` and any unknown key are dropped — and paired with
         // the execute run it came from (deadline signal + gate key).
-        request: (ctx, context?: { requestId?: string | number }) =>
+        // With the APPROVALS binding the request's `_meta` is threaded as
+        // `requestMeta`: log only (the `approval-caps` debug line), never a
+        // decision (integration design §6.3).
+        request: (ctx, context?: { requestId?: string | number; _meta?: unknown }) =>
           handleUpstreamRequest({
             ...buildUpstreamArgs(pickSandboxCtx(ctx), runContextOf(ctx)),
             ...(context?.requestId !== undefined ? { relatedRequestId: context.requestId } : {}),
+            ...(approvals && isPlainRecord(context?._meta) ? { requestMeta: context._meta } : {}),
           }),
       });
 
@@ -1092,6 +1574,7 @@ export function createProviderMcpAgent<
           provider,
           stagingEnabled,
           Object.keys(providerDocs.sections),
+          approvalsUsable,
         ),
       });
       // `search` gets no upstream channel (createGuardedExecutor withholds
@@ -1181,6 +1664,34 @@ export function createProviderMcpAgent<
           },
         );
       }
+
+      // `await_approval` (plan Behaviour 12): only with the binding, a
+      // session principal (like register_file_handle) and a sessionRef
+      // (without one no approval can exist, and the tool would answer
+      // `pending` for ever, secrev-c6 #2). A host-side MCP tool: the sandbox
+      // never gets the binding, the gate or this function.
+      if (approvalsUsable && approvals) {
+        const awaitApproval = createAwaitApproval({
+          getApproval: (a) => approvals.gate.getApproval(a),
+          memory: approvals.memory,
+        });
+        this.server.registerTool(
+          AWAIT_APPROVAL_TOOL_NAME,
+          {
+            description: AWAIT_APPROVAL_DESCRIPTION,
+            inputSchema: awaitApprovalInputShape,
+            annotations: { readOnlyHint: true },
+          },
+          async (input: { approvalId: string; waitSeconds?: number | undefined }) => {
+            const out = await awaitApproval(input as { approvalId: string; waitSeconds?: number });
+            return { content: [{ type: "text" as const, text: JSON.stringify(out) }] };
+          },
+        );
+      }
     }
   };
+}
+
+function isPlainRecord(x: unknown): x is Record<string, unknown> {
+  return x !== null && typeof x === "object" && !Array.isArray(x);
 }

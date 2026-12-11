@@ -53,5 +53,6 @@ export default defineConfig({
   test: {
     // Security-review POCs run only via vitest.poc.config.ts.
     exclude: ["**/node_modules/**", "**/security-poc/**"],
+    setupFiles: ["./src/__tests__/setup/interlock-reset.ts"],
   },
 });

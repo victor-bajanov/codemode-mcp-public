@@ -23,10 +23,12 @@ import type { InspectRequest, UpstreamLookup, UpstreamLookupResult } from "@loca
 import { MAX_UPSTREAM_LOOKUPS } from "@local/scaffold";
 import {
   MAX_STORED_LOOKUPS,
+  makeStoredStatusHook,
   inspectStoredCreditNote,
   inspectStoredInvoice,
   inspectStoredRepeatingInvoice,
 } from "../inspectors/stored-status";
+import { checkAndMarkAuthorising, resetInvoiceInterlock } from "../invoice-interlock";
 
 const ID = "8576f4cf-e24d-4e3a-83ff-c6f30418a7de";
 const ID2 = "0f3d1c2e-4b5a-4c6d-8e7f-9a0b1c2d3e4f";
@@ -523,5 +525,257 @@ describe("number-keyed items (F2-4)", () => {
       await inspectStoredRepeatingInvoice({ body: { RepeatingInvoices: [{ InvoiceNumber: "X", Status: "DRAFT" }] } }, lookup),
     ).toEqual({ decision: "allow" });
     expect(lookup.paths).toEqual([]);
+  });
+});
+
+// --- interlock guard (reports/SEC-adj-xap.md §2 I-1; findings H1, M1) -------
+//
+// `inspectStoredInvoice` (every invoice edit: updateInvoice's draft path,
+// createInvoices, updateOrCreateInvoices) keys each found stored record by its
+// own InvoiceID and refuses the edit while that invoice is being authorised;
+// an allowed edit marks the invoices it targets. The holds are reset before
+// each test by the setup file.
+
+describe("inspectStoredInvoice: interlock guard (SEC I-1)", () => {
+  const WHILE = { decision: "deny", category: "financial_legal", reason: "invoice-edit-while-authorising" };
+  const byIdReq = (pathId: string, body: unknown = { Status: "DRAFT" }): InspectRequest => ({ body, pathParams: { InvoiceID: pathId } });
+
+  it("an edit by id of an invoice being authorised is denied", async () => {
+    expect(checkAndMarkAuthorising(ID)).toBeUndefined();
+    const res = await inspectStoredInvoice(byIdReq(ID), fakeLookup(storedInvoice("DRAFT")));
+    expect(res).toMatchObject(WHILE);
+    expect(res.message).not.toContain(ID);
+  });
+
+  it("an edit by a number in the path is keyed by the stored record's InvoiceID", async () => {
+    expect(checkAndMarkAuthorising(ID)).toBeUndefined();
+    const lookup = fakeLookup(storedInvoice("DRAFT"));
+    expect(await inspectStoredInvoice(byIdReq("INV-0042"), lookup)).toMatchObject(WHILE);
+    expect(lookup.paths).toEqual(["/api.xro/2.0/Invoices/INV-0042"]);
+  });
+
+  it("createInvoices / updateOrCreateInvoices: by InvoiceID and by a found InvoiceNumber are denied", async () => {
+    expect(checkAndMarkAuthorising(ID)).toBeUndefined();
+    expect(
+      await inspectStoredInvoice(invoiceReq([{ InvoiceID: ID.toUpperCase(), Status: "DRAFT" }]), fakeLookup(storedInvoice("DRAFT"))),
+    ).toMatchObject(WHILE);
+    expect(
+      await inspectStoredInvoice(invoiceReq([{ InvoiceNumber: "INV-0042", Status: "DRAFT" }]), fakeLookup(storedInvoice("SUBMITTED"))),
+    ).toMatchObject(WHILE);
+  });
+
+  it("an allowed edit marks its invoice: an authorise then is refused", async () => {
+    expect(await inspectStoredInvoice(byIdReq(ID), fakeLookup(storedInvoice("DRAFT")))).toEqual({ decision: "allow" });
+    expect(checkAndMarkAuthorising(ID)).toMatchObject({ reason: "invoice-approve-edit-in-flight" });
+  });
+
+  it("a found number target marks the stored record's id", async () => {
+    expect(
+      await inspectStoredInvoice(invoiceReq([{ InvoiceNumber: "INV-0042", Status: "DRAFT" }]), fakeLookup(storedInvoice("DRAFT", ID2))),
+    ).toEqual({ decision: "allow" });
+    expect(checkAndMarkAuthorising(ID2)).toMatchObject({ reason: "invoice-approve-edit-in-flight" });
+    expect(checkAndMarkAuthorising(ID)).toBeUndefined();
+  });
+
+  it("a 404 number target (a create) marks no id", async () => {
+    expect(
+      await inspectStoredInvoice(invoiceReq([{ InvoiceNumber: "NEW-1", Status: "DRAFT" }]), fakeLookup({ status: 404, body: null })),
+    ).toEqual({ decision: "allow" });
+    expect(checkAndMarkAuthorising(ID)).toBeUndefined();
+  });
+
+  it("a pure create marks nothing and reads nothing", async () => {
+    const lookup = fakeLookup(storedInvoice("DRAFT"));
+    expect(await inspectStoredInvoice(invoiceReq([{ Status: "DRAFT", Type: "ACCREC" }]), lookup)).toEqual({ decision: "allow" });
+    expect(lookup.paths).toEqual([]);
+  });
+
+  it("a denied edit (stored AUTHORISED) marks nothing", async () => {
+    expect(await inspectStoredInvoice(byIdReq(ID), fakeLookup(storedInvoice("AUTHORISED")))).toMatchObject({ reason: "invoice-not-draft-upstream" });
+    expect(checkAndMarkAuthorising(ID)).toBeUndefined();
+  });
+
+  it("a multi-target edit where one target is being authorised is denied and marks none", async () => {
+    expect(checkAndMarkAuthorising(ID2)).toBeUndefined();
+    const lookup = fakeLookup((path) => storedInvoice("DRAFT", decodeURIComponent(path.split("/").pop()!)));
+    const res = await inspectStoredInvoice(
+      invoiceReq([{ InvoiceID: ID, Status: "DRAFT" }, { InvoiceID: ID2, Status: "DRAFT" }]),
+      lookup,
+    );
+    expect(res).toMatchObject(WHILE);
+    expect(checkAndMarkAuthorising(ID)).toBeUndefined();
+  });
+
+  it("different invoices do not interfere", async () => {
+    expect(checkAndMarkAuthorising(ID2)).toBeUndefined();
+    expect(await inspectStoredInvoice(byIdReq(ID), fakeLookup(storedInvoice("DRAFT")))).toEqual({ decision: "allow" });
+  });
+
+  it("a found record without a string InvoiceID fails closed: unreadable by id, number-matches-posted by number", async () => {
+    for (const id of [undefined, 42, null]) {
+      const body = { Invoices: [{ InvoiceID: id, Status: "DRAFT" }] };
+      expect(await inspectStoredInvoice(byIdReq(ID), fakeLookup({ status: 200, body }))).toMatchObject({
+        decision: "deny",
+        reason: "invoice-read-unreadable",
+      });
+      expect(
+        await inspectStoredInvoice(invoiceReq([{ InvoiceNumber: "INV-1", Status: "DRAFT" }]), fakeLookup({ status: 200, body })),
+      ).toMatchObject({ decision: "deny", reason: "invoice-number-matches-posted" });
+    }
+    expect(checkAndMarkAuthorising(ID)).toBeUndefined();
+  });
+
+  it("credit notes and repeating invoices are unaffected by the invoice holds", async () => {
+    expect(checkAndMarkAuthorising(ID)).toBeUndefined();
+    expect(
+      await inspectStoredCreditNote(
+        { body: { CreditNotes: [{ CreditNoteID: ID, Status: "DRAFT" }] } },
+        fakeLookup({ status: 200, body: { CreditNotes: [{ CreditNoteID: ID, Status: "DRAFT" }] } }),
+      ),
+    ).toEqual({ decision: "allow" });
+    // A stored credit note with no id string is still allowed (unchanged).
+    expect(
+      await inspectStoredCreditNote(
+        { body: { CreditNotes: [{ CreditNoteID: ID, Status: "DRAFT" }] } },
+        fakeLookup({ status: 200, body: { CreditNotes: [{ Status: "DRAFT" }] } }),
+      ),
+    ).toEqual({ decision: "allow" });
+    expect(
+      await inspectStoredRepeatingInvoice(
+        { body: { RepeatingInvoices: [{ RepeatingInvoiceID: ID, Status: "DRAFT" }] } },
+        fakeLookup({ status: 200, body: { RepeatingInvoices: [{ Status: "DRAFT" }] } }),
+      ),
+    ).toEqual({ decision: "allow" });
+    // And they mark nothing: the invoice can still be authorised.
+    resetInvoiceInterlock();
+    await inspectStoredCreditNote(
+      { body: { CreditNotes: [{ CreditNoteID: ID, Status: "DRAFT" }] } },
+      fakeLookup({ status: 200, body: { CreditNotes: [{ CreditNoteID: ID, Status: "DRAFT" }] } }),
+    );
+    expect(checkAndMarkAuthorising(ID)).toBeUndefined();
+  });
+});
+
+// --- Round 2 (SEC-adj-xap R2-1): number targets reach the guard ----------
+
+describe("inspectStoredInvoice: number holds (R2-1)", () => {
+  const WHILE = { decision: "deny", category: "financial_legal", reason: "invoice-edit-while-authorising" };
+
+  it("authorise BILL-1, then a bulk edit naming bill-1 whose read is 404 → denied, and nothing marked", async () => {
+    expect(checkAndMarkAuthorising(ID, "BILL-1")).toBeUndefined();
+    const lookup = fakeLookup({ status: 404, body: null });
+    const res = await inspectStoredInvoice(invoiceReq([{ InvoiceNumber: "bill-1", Status: "DRAFT", LineItems: [] }]), lookup);
+    expect(res).toMatchObject(WHILE);
+    expect(lookup.paths).toEqual(["/api.xro/2.0/Invoices/bill-1"]);
+    resetInvoiceInterlock();
+    expect(checkAndMarkAuthorising(ID2, "bill-1")).toBeUndefined();
+  });
+
+  it("a create naming bill-1 (404), then an authorise of the invoice numbered BILL-1 → edit-in-flight", async () => {
+    expect(
+      await inspectStoredInvoice(invoiceReq([{ InvoiceNumber: "bill-1", Status: "DRAFT" }]), fakeLookup({ status: 404, body: null })),
+    ).toEqual({ decision: "allow" });
+    expect(checkAndMarkAuthorising(ID, "BILL-1")).toMatchObject({ reason: "invoice-approve-edit-in-flight" });
+  });
+
+  it("a found record's stored InvoiceNumber is NOT held (R3 N1a: it is held by its id)", async () => {
+    const lookup = fakeLookup({ status: 200, body: { Invoices: [{ InvoiceID: ID, InvoiceNumber: "INV-7", Status: "DRAFT" }] } });
+    expect(await inspectStoredInvoice({ body: { Status: "DRAFT" }, pathParams: { InvoiceID: ID } }, lookup)).toEqual({ decision: "allow" });
+    expect(checkAndMarkAuthorising(ID2, "inv-7")).toBeUndefined();
+    expect(checkAndMarkAuthorising(ID, "inv-7")).toMatchObject({ reason: "invoice-approve-edit-in-flight" });
+  });
+
+  it("a different number does not interfere", async () => {
+    expect(checkAndMarkAuthorising(ID, "BILL-1")).toBeUndefined();
+    expect(
+      await inspectStoredInvoice(invoiceReq([{ InvoiceNumber: "BILL-2", Status: "DRAFT" }]), fakeLookup({ status: 404, body: null })),
+    ).toEqual({ decision: "allow" });
+  });
+
+  it("the guard gets the found ids and every number (404 creates included, empty skipped); none for a numberless create", async () => {
+    const calls: Array<[string[], string[]]> = [];
+    const hook = makeStoredStatusHook({
+      template: "/api.xro/2.0/Invoices/{InvoiceID}",
+      wrapper: "Invoices",
+      idField: "InvoiceID",
+      numberField: "InvoiceNumber",
+      allowed: ["DRAFT", "SUBMITTED"],
+      label: "invoice",
+      article: "an",
+      reasonPrefix: "invoice",
+      guard: (ids, numbers) => {
+        calls.push([ids, numbers]);
+        return undefined;
+      },
+    });
+    // A create with no number: no read, no guard call.
+    expect(await hook(invoiceReq([{ Status: "DRAFT", Type: "ACCREC" }]), fakeLookup({ status: 404, body: null }))).toEqual({ decision: "allow" });
+    expect(calls).toEqual([]);
+    // An empty number is not a target either.
+    expect(await hook(invoiceReq([{ Status: "DRAFT", InvoiceNumber: "" }]), fakeLookup({ status: 404, body: null }))).toEqual({ decision: "allow" });
+    expect(calls).toEqual([]);
+    // A 404 number (a create) reaches the guard.
+    await hook(invoiceReq([{ Status: "DRAFT", InvoiceNumber: "NEW-1" }]), fakeLookup({ status: 404, body: null }));
+    expect(calls.at(-1)).toEqual([[], ["NEW-1"]]);
+    // An id target with a stored number; a found number target adds its request value and the stored number.
+    const answer = (path: string): UpstreamLookupResult =>
+      path.endsWith(ID)
+        ? { status: 200, body: { Invoices: [{ InvoiceID: ID, InvoiceNumber: "INV-1", Status: "DRAFT" }] } }
+        : { status: 200, body: { Invoices: [{ InvoiceID: ID2, InvoiceNumber: "INV-2", Status: "DRAFT" }] } };
+    await hook(invoiceReq([{ InvoiceID: ID, Status: "DRAFT" }, { InvoiceNumber: "inv-2", Status: "DRAFT" }]), fakeLookup(answer));
+    const [ids, numbers] = calls.at(-1)!;
+    expect(ids).toEqual([ID, ID2]);
+    // R3 N1a: only the number targets' request values, never stored numbers.
+    expect(numbers).toEqual(["inv-2"]);
+    // A blank stored number is not passed.
+    await hook(
+      { body: { Status: "DRAFT" }, pathParams: { InvoiceID: ID } },
+      fakeLookup({ status: 200, body: { Invoices: [{ InvoiceID: ID, InvoiceNumber: "", Status: "DRAFT" }] } }),
+    );
+    expect(calls.at(-1)).toEqual([[ID], []]);
+  });
+});
+
+// --- Round 3 (SEC-adj-xap N1a): unrelated invoices sharing a number --------
+
+describe("inspectStoredInvoice: N1 (round 3)", () => {
+  const WHILE = { decision: "deny", category: "financial_legal", reason: "invoice-edit-while-authorising" };
+  const byIdWithNumber = (id: string, number: string) =>
+    fakeLookup({ status: 200, body: { Invoices: [{ InvoiceID: id, InvoiceNumber: number, Status: "DRAFT" }] } });
+
+  it("N1: authorising A numbered 1001, an edit by id of unrelated B whose stored number is 1001 is allowed", async () => {
+    expect(checkAndMarkAuthorising(ID, "1001")).toBeUndefined();
+    expect(
+      await inspectStoredInvoice({ body: { Status: "DRAFT" }, pathParams: { InvoiceID: ID2 } }, byIdWithNumber(ID2, "1001")),
+    ).toEqual({ decision: "allow" });
+  });
+
+  it("N1 reverse: B (stored number 1001) edited by id, then A numbered 1001 is authorised", async () => {
+    expect(
+      await inspectStoredInvoice({ body: { Status: "DRAFT" }, pathParams: { InvoiceID: ID2 } }, byIdWithNumber(ID2, "1001")),
+    ).toEqual({ decision: "allow" });
+    expect(checkAndMarkAuthorising(ID, "1001")).toBeUndefined();
+  });
+
+  it("R1 kept: authorise BILL-1 by id, then an edit by number bill-1 read as 404 is refused", async () => {
+    expect(checkAndMarkAuthorising(ID, "BILL-1")).toBeUndefined();
+    expect(
+      await inspectStoredInvoice(invoiceReq([{ InvoiceNumber: "bill-1", Status: "DRAFT" }]), fakeLookup({ status: 404, body: null })),
+    ).toMatchObject(WHILE);
+  });
+
+  it("R1 kept: authorise BILL-1 by id, then an edit by number bill-1 found as a different invoice X is refused", async () => {
+    expect(checkAndMarkAuthorising(ID, "BILL-1")).toBeUndefined();
+    expect(
+      await inspectStoredInvoice(invoiceReq([{ InvoiceNumber: "bill-1", Status: "DRAFT" }]), byIdWithNumber(ID3, "bill-1")),
+    ).toMatchObject(WHILE);
+  });
+
+  it("R1 kept: an edit by number bill-1 (404 or found as X), then the authorise of BILL-1 is refused", async () => {
+    for (const lookup of [fakeLookup({ status: 404, body: null }), byIdWithNumber(ID3, "bill-1")]) {
+      resetInvoiceInterlock();
+      expect(await inspectStoredInvoice(invoiceReq([{ InvoiceNumber: "bill-1", Status: "DRAFT" }]), lookup)).toEqual({ decision: "allow" });
+      expect(checkAndMarkAuthorising(ID, "BILL-1")).toMatchObject({ reason: "invoice-approve-edit-in-flight" });
+    }
   });
 });

@@ -112,3 +112,33 @@ output "optical_dev_access_application_id" {
   value       = module.optical_dev.access_application_id
   description = "Access application ID for the optical-dev Worker."
 }
+
+output "browser_oauth_kv_id" {
+  value       = module.browser.oauth_kv_id
+  description = "Paste into apps/browser/wrangler.jsonc kv_namespaces[0].id (the upgrade script does it)."
+}
+
+output "browser_authorize_url" {
+  value       = module.browser.authorize_url
+  description = "Visit in a browser to test the Browser Access policy."
+}
+
+output "browser_access_application_id" {
+  value       = module.browser.access_application_id
+  description = "Access application ID for the browser Worker."
+}
+
+output "browser_dev_oauth_kv_id" {
+  value       = module.browser_dev.oauth_kv_id
+  description = "Paste into apps/browser/wrangler.jsonc env.dev.kv_namespaces[0].id (the upgrade script does it)."
+}
+
+output "browser_dev_authorize_url" {
+  value       = module.browser_dev.authorize_url
+  description = "Visit in a browser to test the browser-dev Access policy."
+}
+
+output "browser_dev_access_application_id" {
+  value       = module.browser_dev.access_application_id
+  description = "Access application ID for the browser-dev Worker."
+}

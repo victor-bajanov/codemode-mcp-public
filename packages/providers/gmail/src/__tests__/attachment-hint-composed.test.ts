@@ -44,6 +44,23 @@ describe("GMAIL_ATTACHMENT_HINT (composed + media upload)", () => {
     expect(hint).not.toMatch(/has NO raw-octet/);
   });
 
+  it("builds the MIME boundary from a fixed literal, so a gated send is byte-identical on replay", () => {
+    // CR finding 1: `gmail.users.messages.send.media` is gated through Papers
+    // Please, whose once-grant only redeems when the composed bytes are
+    // identical. A boundary from Math.random()/Date.now() changes the body on
+    // every execute run, so an approved send could never go through.
+    const snippet = hint.split("\nNotes:")[0]!;
+    expect(snippet).not.toContain("Math.random");
+    expect(snippet).not.toContain("Date.now");
+    expect(snippet).toMatch(/const boundary = "[^"$]+";/);
+    // and the notes say why it has to stay that way
+    expect(hint).toMatch(/byte-identical/);
+    // secrev-cr F2: this hint is on the no-binding surface too, where there is
+    // no out-of-band approval or replay; the reason lives in the with-binding
+    // `approvals` docs section only.
+    expect(hint).not.toMatch(/approv/i);
+  });
+
   it("says headers must come before the first staged segment, not that they must sit in the first text segment", () => {
     expect(hint).toMatch(/before the first staged segment/);
     expect(hint).not.toMatch(/in the first text segment/);

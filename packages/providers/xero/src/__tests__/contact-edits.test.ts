@@ -480,7 +480,10 @@ describe("what stays open (controls)", () => {
     expect(h.audits[0]).toMatchObject({ operationId: OP_POST, decision: "allow" });
   });
 
-  it("REFUTED: the review's contrast cases are unchanged — an AUTHORISED invoice is denied and the payment routes are not exposed", async () => {
+  // Plan 2026-12-03-xero-approve-and-pay §2.2: the payment routes are now on
+  // the surface, but only behind approval; a malformed body is denied by the
+  // shape inspector before any read, so nothing reaches the wire.
+  it("REFUTED: the review's contrast cases are unchanged — an AUTHORISED invoice is denied, and the payment routes are exposed only behind approval (a bad body is denied before any read)", async () => {
     const h = harness();
     await expect(h.call({
       method: "PUT",
@@ -488,9 +491,14 @@ describe("what stays open (controls)", () => {
       body: { Invoices: [{ Type: "ACCPAY", Status: "AUTHORISED", Contact: { ContactID: SUPPLIER_ID }, LineItems: [{ Description: "x", UnitAmount: 48500, AccountCode: "400" }] }] },
     })).rejects.toThrow(/Only DRAFT or SUBMITTED invoices/);
     expect(h.audits.at(-1)).toMatchObject({ decision: "deny", reason: "invoice-not-draft" });
-    for (const [method, path] of [["POST", "/api.xro/2.0/Payments"], ["PUT", "/api.xro/2.0/Payments"]] as const) {
-      await expect(h.call({ method, path, body: { Payments: [{ Amount: 1 }] } })).rejects.toThrow(/not in surface review/);
+    for (const [method, path, operationId, reason, message] of [
+      ["POST", "/api.xro/2.0/Payments", "xero.accounting.createPayment", "payment-use-createpayments", /it takes one flat payment object/],
+      ["PUT", "/api.xro/2.0/Payments", "xero.accounting.createPayments", "payment-no-invoice", /names no Invoice/],
+    ] as const) {
+      await expect(h.call({ method, path, body: { Payments: [{ Amount: 1 }] } })).rejects.toThrow(message);
+      expect(h.audits.at(-1), method).toMatchObject({ decision: "deny", operationId, reason });
     }
+    expect(h.elicitInput).not.toHaveBeenCalled();
     expect(h.wire).toHaveLength(0);
   });
 });

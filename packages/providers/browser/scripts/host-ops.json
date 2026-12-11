@@ -1,0 +1,170 @@
+{
+  "info": {
+    "title": "Browser (Chrome DevTools Protocol on Cloudflare Browser Run)",
+    "version": "0.1.0",
+    "description": "Raw Chrome DevTools Protocol against a Cloudflare Browser Run browser in your own account, plus a few host operations. Send a CDP command as `POST /cdp/<Domain.method>` with the command's parameters as the JSON body, and add `sessionId` to send it on a target session (`Page.screencastFrameAck`, `Target.detachFromTarget` and `Target.sendMessageToTarget` have their own `sessionId` parameter and take the routing id as `cdpSessionId` instead; create a page with `Target.createTarget`, then `Target.attachToTarget` with `flatten: true`). The answer is `{ result }`. Enable a domain (`Page.enable`, `Network.enable`, ...) before you read its events with `POST /events/poll`. Header values for cookies, authorization and injected headers, cookie values and raw header text are always `[redacted]` in events and results. The browser starts on first use and closes after 4 minutes without a command, or with `POST /browser/close`."
+  },
+  "paths": {
+    "/credentials/{host}": {
+      "get": {
+        "operationId": "credentials.lookup",
+        "summary": "Look up the stored sign-in credential for a host.",
+        "description": "Returns the reference of the single vault entry whose locator is exactly this host, to pass to `POST /credentials/{host}/release`. The host is a lower-case host name without scheme, port or path.",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "maxLength": 253 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The entry reference.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "host": { "type": "string" },
+                    "ref": { "type": "string" },
+                    "version": { "type": "string" }
+                  },
+                  "required": ["host", "ref"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/credentials/{host}/release": {
+      "post": {
+        "operationId": "credentials.release",
+        "summary": "Sign in to a host in the browser with a stored credential (read-only).",
+        "description": "Asks the owner to approve releasing the stored credential for this host into the browser. Once approved, the credential's cookies and headers are attached to GET and HEAD requests to exactly this host; the values never reach you. Run it in its own execute call.",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "maxLength": 253 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ref": { "type": "string", "description": "The ref from GET /credentials/{host}." },
+                  "version": { "type": "string", "description": "The version from GET /credentials/{host}, when it gave one." }
+                },
+                "required": ["ref"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The credential is injected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "enum": ["injected"] },
+                    "host": { "type": "string" },
+                    "kinds": { "type": "array", "items": { "type": "string", "enum": ["cookie", "header"] } },
+                    "expiresAt": { "type": "string", "description": "When the credential lapses at the latest; it may end earlier if revoked." }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/events/poll": {
+      "post": {
+        "operationId": "events.poll",
+        "summary": "Read buffered CDP events.",
+        "description": "Returns up to `max` buffered events, oldest first, and how many were dropped since the last poll (the buffer holds 500 events or 2 MiB). Only events of domains you enabled are buffered.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "max": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Default 50." },
+                  "waitMs": { "type": "integer", "minimum": 0, "maximum": 10000, "description": "Wait up to this long for a first event. Default 0." },
+                  "methods": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": { "type": "string" },
+                    "description": "Only these events: exact `Domain.event` or `Domain.*`."
+                  },
+                  "sessionId": { "type": "string", "maxLength": 64, "description": "Only events of this CDP session." }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Events and the dropped count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "method": { "type": "string" },
+                          "sessionId": { "type": "string" },
+                          "params": { "type": "object" }
+                        }
+                      }
+                    },
+                    "dropped": { "type": "integer" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/browser/status": {
+      "get": {
+        "operationId": "browser.status",
+        "summary": "Report whether a browser is open and which hosts have a credential injected.",
+        "responses": {
+          "200": {
+            "description": "Browser status.",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/browser/close": {
+      "post": {
+        "operationId": "browser.close",
+        "summary": "Close the browser and drop every injected credential.",
+        "responses": {
+          "200": {
+            "description": "The browser is closed.",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    }
+  }
+}

@@ -14,9 +14,12 @@
     "deploy:xero:dev": "pnpm --filter @apps/xero run deploy:dev",
     "deploy:optical": "pnpm --filter @apps/optical run deploy",
     "deploy:optical:dev": "pnpm --filter @apps/optical run deploy:dev",
+    "deploy:browser": "pnpm --filter @apps/browser run deploy",
+    "deploy:browser:dev": "pnpm --filter @apps/browser run deploy:dev",
     "harness:mcp": "tsx scripts/harnesses/mcp-client.ts",
     "harness:cookie": "tsx scripts/harnesses/cookie-absence.ts",
-    "test:harness": "tsc -p scripts/harnesses && node --import tsx --test scripts/harnesses/staging-ladder.test.ts scripts/harnesses/xero-ladder.test.ts"
+    "test:harness": "tsc -p scripts/harnesses && node --import tsx --test scripts/harnesses/staging-ladder.test.ts scripts/harnesses/xero-ladder.test.ts",
+    "test:upgrade": "for t in tests/upgrade/*.test.sh; do bash \"$t\" || exit 1; done"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20240924.0",

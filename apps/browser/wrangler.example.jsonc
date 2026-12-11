@@ -1,0 +1,120 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "browser",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-03-10",
+  "compatibility_flags": ["nodejs_compat"],
+  // workers.dev only; no preview URLs (Access guards /authorize on the main
+  // hostname only). Inherited by every env.
+  "workers_dev": true,
+  "preview_urls": false,
+  // The id is written here by scripts/upgrade/2026-12-08-browser-provider.sh
+  // from `tofu output -raw browser_oauth_kv_id` (module.browser).
+  "kv_namespaces": [
+    { "binding": "OAUTH_KV", "id": "REPLACE_WITH_YOUR_KV_NAMESPACE_ID" }
+  ],
+  "worker_loaders": [
+    { "binding": "LOADER" }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "class_name": "BrowserMCP", "name": "MCP_OBJECT" },
+      { "class_name": "BrowserTokenBroker", "name": "TOKEN_BROKER" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["BrowserMCP"] },
+    { "tag": "v2", "new_sqlite_classes": ["BrowserTokenBroker"] }
+  ],
+  // Papers Please approvals (APPROVALS) and credential release (VAULT), prod.
+  // `services` is not inherited, so browser-dev keeps its own -dev bindings.
+  // props.deployment must equal vars.DEPLOYMENT_NAME; VAULT props.contract is
+  // the vault contract (2), not the approvals one. Inert until Papers Please
+  // prod lists `browser` (approvals PROVIDERS, vault CONSUMERS and SCOPES):
+  // until then every gated call and every release is refused.
+  "services": [
+    {
+      "binding": "APPROVALS",
+      "service": "approvals",
+      "entrypoint": "ProviderApi",
+      "props": { "contract": 1, "deployment": "browser", "provider": "browser", "tenant": "your-tenant" }
+    },
+    {
+      "binding": "VAULT",
+      "service": "vault",
+      "entrypoint": "ConsumerApi",
+      "props": { "contract": 2, "deployment": "browser", "provider": "browser", "tenant": "your-tenant" }
+    }
+  ],
+  // Secrets (never here): CF_OAUTH_CLIENT_ID, CF_OAUTH_CLIENT_SECRET (the
+  // Cloudflare OAuth client) and COOKIE_ENCRYPTION_KEY, put by the upgrade
+  // script. BROWSER_ACCOUNT_ID is not committed (an account id is a leak-guard
+  // pattern): when the sign-in reaches several accounts, the upgrade script
+  // deploys with `--var BROWSER_ACCOUNT_ID:<id>`.
+  "vars": {
+    "DEPLOYMENT_NAME": "browser",
+    "ALLOW_PII_IN_LOGS": "false",
+    "DEBUG_ELICIT": "false",
+    "OAUTH_REGISTER_RATE_LIMIT": "1",
+    "OAUTH_REGISTER_RATE_LIMIT_WINDOW_SECONDS": "300",
+    "OAUTH_TOKEN_RATE_LIMIT": "20",
+    "OAUTH_TOKEN_RATE_LIMIT_WINDOW_SECONDS": "60",
+    "OAUTH_CLIENT_TTL_SECONDS": "2592000"
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
+  "env": {
+    "dev": {
+      "name": "browser-dev",
+      "routes": [],
+      // From `tofu output -raw browser_dev_oauth_kv_id` (module.browser_dev),
+      // written by the upgrade script.
+      "kv_namespaces": [
+        { "binding": "OAUTH_KV", "id": "REPLACE_WITH_YOUR_KV_NAMESPACE_ID" }
+      ],
+      "worker_loaders": [
+        { "binding": "LOADER" }
+      ],
+      "durable_objects": {
+        "bindings": [
+          { "class_name": "BrowserMCP", "name": "MCP_OBJECT" },
+          { "class_name": "BrowserTokenBroker", "name": "TOKEN_BROKER" }
+        ]
+      },
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["BrowserMCP"] },
+        { "tag": "v2", "new_sqlite_classes": ["BrowserTokenBroker"] }
+      ],
+      // Papers Please (dev). `services` is not inherited, so the top-level
+      // browser keeps its own prod bindings. The deployment must be listed in
+      // approvals-dev's PROVIDERS and vault-dev's CONSUMERS before this
+      // deploys (runbook R2).
+      "services": [
+        {
+          "binding": "APPROVALS",
+          "service": "approvals-dev",
+          "entrypoint": "ProviderApi",
+          "props": { "contract": 1, "deployment": "browser-dev", "provider": "browser", "tenant": "your-tenant-dev" }
+        },
+        {
+          "binding": "VAULT",
+          "service": "vault-dev",
+          "entrypoint": "ConsumerApi",
+          "props": { "contract": 2, "deployment": "browser-dev", "provider": "browser", "tenant": "your-tenant-dev" }
+        }
+      ],
+      "vars": {
+        "DEPLOYMENT_NAME": "browser-dev",
+        "ALLOW_PII_IN_LOGS": "false",
+        "DEBUG_ELICIT": "false",
+        "OAUTH_REGISTER_RATE_LIMIT": "1",
+        "OAUTH_REGISTER_RATE_LIMIT_WINDOW_SECONDS": "300",
+        "OAUTH_TOKEN_RATE_LIMIT": "20",
+        "OAUTH_TOKEN_RATE_LIMIT_WINDOW_SECONDS": "60",
+        "OAUTH_CLIENT_TTL_SECONDS": "2592000"
+      }
+    }
+  }
+}

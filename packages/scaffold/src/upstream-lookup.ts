@@ -1,11 +1,15 @@
-// Host-side upstream read for `SurfaceReviewEntry.inspectUpstream` (F1-2b).
+// Host-side upstream read for `SurfaceReviewEntry.inspectUpstream` (F1-2b)
+// and `SurfaceReviewEntry.displayUpstream`.
 //
 // The only power the hook gets is a GET of a plain-allow read, sent through
 // the same request handler as any sandbox request (path guards, query
 // policy, audit line, no redirects), at most MAX_UPSTREAM_LOOKUPS times per
-// outer request. Every refusal throws before any fetch, and any throw marks
-// the session failed: the request handler then denies the write whatever the
-// hook returned (fail closed).
+// outer request (an entry may raise that with `upstreamLookupLimit`, up to
+// MAX_UPSTREAM_LOOKUP_LIMIT). Every refusal throws before any fetch, and any throw marks
+// the session failed. For `inspectUpstream` the request handler then denies
+// the write whatever the hook returned (fail closed). For `displayUpstream` a
+// throw is the hook's to catch (it may show less); a failed session does not
+// void its result, only a throw out of the hook or a malformed result does.
 
 import type { UpstreamLookup, UpstreamLookupResult } from "@local/shared";
 import { matchOperation } from "./path-matcher";
@@ -13,6 +17,18 @@ import { ToolError } from "./elicit";
 import type { HandleArgs } from "./request-handler";
 
 export const MAX_UPSTREAM_LOOKUPS = 4;
+/** The most an entry's `upstreamLookupLimit` may ask for. Equal to
+ *  MAX_DIALOG_ITEMS: a hook that reads one record per dialog item never
+ *  needs more. Each lookup is a subrequest of the same Worker invocation. */
+export const MAX_UPSTREAM_LOOKUP_LIMIT = 25;
+
+/** The lookup budget an entry's `upstreamLookupLimit` asks for: the default
+ *  when unset, `undefined` when the value is not an integer in range. */
+export function resolveUpstreamLookupLimit(value: unknown): number | undefined {
+  if (value === undefined) return MAX_UPSTREAM_LOOKUPS;
+  if (typeof value !== "number" || !Number.isInteger(value)) return undefined;
+  return value >= 1 && value <= MAX_UPSTREAM_LOOKUP_LIMIT ? value : undefined;
+}
 
 /** An error the session raised itself: fixed, host-authored text with no
  *  lookup path, query or upstream content in it, so the request handler may
@@ -39,10 +55,12 @@ export interface UpstreamLookupSession {
 type Handle = <P extends Record<string, unknown>>(args: HandleArgs<P>) => Promise<unknown>;
 
 /** One session per outer request. `handle` is `handleUpstreamRequest`
- *  (passed in to keep this module free of an import cycle). */
+ *  (passed in to keep this module free of an import cycle). `limit` is the
+ *  number of lookups allowed (see `resolveUpstreamLookupLimit`). */
 export function createUpstreamLookup<P extends Record<string, unknown>>(
   args: HandleArgs<P>,
   handle: Handle,
+  limit: number = MAX_UPSTREAM_LOOKUPS,
 ): UpstreamLookupSession {
   let count = 0;
   let failed = false;
@@ -58,8 +76,8 @@ export function createUpstreamLookup<P extends Record<string, unknown>>(
       if (closed) refuse("upstream lookup refused: the inspection that owned it has finished");
       if (typeof path !== "string") refuse("upstream lookup needs a string path");
       count += 1;
-      if (count > MAX_UPSTREAM_LOOKUPS) {
-        refuse(`upstream lookup refused: at most ${MAX_UPSTREAM_LOOKUPS} reads per request`);
+      if (count > limit) {
+        refuse(`upstream lookup refused: at most ${limit} reads per request`);
       }
       if (args.signal?.aborted) refuse("upstream lookup refused: this execution passed its host-side deadline");
       const match = matchOperation(args.spec, "GET", path);
@@ -75,16 +93,24 @@ export function createUpstreamLookup<P extends Record<string, unknown>>(
       }
       // The nested request is a bare GET: no staging, no gate (it is small
       // and never returned to the sandbox), the caller's signal and creds.
+      // No run key either: the host sent it, not sandbox code, so the run
+      // guard neither records nor refuses it (run-guard plan §4). The key's
+      // only other use is the transfer gate, already dropped here.
       const {
         ctx: _ctx,
+        runKey: _runKey,
         transferGate: _gate,
         gateLease: _lease,
         stagingStore: _store,
         openStaged: _open,
         ...inner
       } = args;
+      // `upstreamLookup` tells a provider transport this send is the host's
+      // own read (`TransportMeta.lookup`, browser provider plan §2.3); only
+      // this line sets it.
       const res = (await handle({
         ...inner,
+        upstreamLookup: true,
         ctx: { method: "GET", path, ...(query !== undefined ? { query } : {}), bypassTruncate: true },
       })) as { status: number; result: unknown };
       return { status: res.status, body: res.result };

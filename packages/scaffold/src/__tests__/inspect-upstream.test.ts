@@ -25,7 +25,13 @@
 
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { handleUpstreamRequest, type UpstreamCtx, type HandleArgs } from "../request-handler";
-import { createUpstreamLookup, MAX_UPSTREAM_LOOKUPS } from "../index";
+import {
+  createUpstreamLookup,
+  DIALOG_ITEM_MAX,
+  MAX_DIALOG_ITEMS,
+  MAX_UPSTREAM_LOOKUP_LIMIT,
+  MAX_UPSTREAM_LOOKUPS,
+} from "../index";
 import { inspectUpstreamProblems } from "../testing";
 import { mintFileHandle, mintToken } from "../staging/tokens";
 import type { TransferGateLike } from "../staging/gate-dep";
@@ -799,4 +805,217 @@ describe("deny hygiene: a sync inspect returning a non-InspectResult", () => {
       });
     });
   }
+});
+
+// One all-or-nothing approval over many records (e.g. a bulk delete): the
+// hook reads each record and hands the dialog one line per record.
+//
+// Attacker: a prompt-injected model that narrates "deleting two newsletters"
+//   while the bulk request names other records, or pads the request so the
+//   ones that matter fall outside what the dialog shows.
+// Control: `InspectResult.items` are all shown, numbered, sanitised and
+//   bounded, whatever renderer runs; more than MAX_DIALOG_ITEMS is denied
+//   before any dialog (none may hide behind a count). An entry may raise its
+//   lookup budget with `upstreamLookupLimit`, up to MAX_UPSTREAM_LOOKUP_LIMIT.
+describe("dialog items and the per-entry lookup limit", () => {
+  const withEntry = (patch: Partial<SurfaceReview[string]>) => ({
+    extra: { surfaceReview: { ...SR, patchThing: { ...SR["patchThing"]!, ...patch } } },
+  });
+
+  it("every item is shown as a numbered line straight after the headline; confirm sends the write", async () => {
+    hook = async () => ({
+      decision: "elicit",
+      category: "bulk_destructive",
+      summary: { count: 3 },
+      items: ["first record", "second record", "third record"],
+    });
+    const h = harness({ method: "PATCH", path: "/things/t1", body: { title: "x" } });
+    await handleUpstreamRequest(h.args);
+    const lines = h.messages()[0]!.split("\n");
+    // Some clients show only the first lines of the message (Claude Code:
+    // three), so the records come first, ahead of the request line and facts.
+    expect(lines.slice(0, 5)).toEqual([
+      "Confirm operation: patchThing",
+      '1. "first record"',
+      '2. "second record"',
+      '3. "third record"',
+      "Request: PATCH /things/t1",
+    ]);
+    expect(lines.indexOf("count: 3")).toBeGreaterThan(4);
+    expect(lines.at(-1)).toBe("Approve only if this is exactly the request you intended.");
+    expect(h.upstream().map((c) => c.init.method)).toEqual(["PATCH"]);
+  });
+
+  it("an item cannot forge a line or outgrow its cap", async () => {
+    hook = async () => ({
+      decision: "elicit",
+      items: ["harmless\n2. \"something else\"‮", "x".repeat(500)],
+    });
+    const h = harness({ method: "PATCH", path: "/things/t1", body: { title: "x" } });
+    await handleUpstreamRequest(h.args);
+    const lines = h.messages()[0]!.split("\n");
+    expect(lines).toContain(`1. ${JSON.stringify('harmless 2. "something else" ')}`);
+    expect(lines).toContain(`2. "${"x".repeat(DIALOG_ITEM_MAX)}…"`);
+    expect(lines.filter((l) => /^\d+\. /.test(l))).toHaveLength(2);
+  });
+
+  it(`more than ${MAX_DIALOG_ITEMS} items is denied before any dialog; nothing is sent`, async () => {
+    hook = async () => ({
+      decision: "elicit",
+      items: Array.from({ length: MAX_DIALOG_ITEMS + 1 }, (_, i) => `record ${i}`),
+    });
+    const h = harness({ method: "PATCH", path: "/things/t1", body: { title: "x" } });
+    await expect(handleUpstreamRequest(h.args)).rejects.toThrow(/at most \d+ can be listed/);
+    expect(h.elicitInput).not.toHaveBeenCalled();
+    expect(h.upstream()).toEqual([]);
+    expect(h.audit().at(-1)).toMatchObject({ decision: "deny", reason: "too-many-items-for-dialog" });
+  });
+
+  it("exactly the cap is shown in full", async () => {
+    hook = async () => ({
+      decision: "elicit",
+      items: Array.from({ length: MAX_DIALOG_ITEMS }, (_, i) => `record ${i}`),
+    });
+    const h = harness({ method: "PATCH", path: "/things/t1", body: { title: "x" } });
+    await handleUpstreamRequest(h.args);
+    const lines = h.messages()[0]!.split("\n");
+    expect(lines).toContain(`${MAX_DIALOG_ITEMS}. "record ${MAX_DIALOG_ITEMS - 1}"`);
+  });
+
+  const bogusItems: Array<[string, unknown]> = [
+    ["a string", "one"],
+    ["an array holding a non-string", ["one", 2]],
+    ["an object", { 0: "one" }],
+  ];
+  for (const [name, items] of bogusItems) {
+    it(`a hook returning items as ${name} denies the write`, async () => {
+      hook = async () => ({ decision: "elicit", items }) as unknown as InspectResult;
+      const h = harness({ method: "PATCH", path: "/things/t1", body: { title: "x" } });
+      await expect(handleUpstreamRequest(h.args)).rejects.toThrow();
+      expect(h.elicitInput).not.toHaveBeenCalled();
+      expect(h.upstream()).toEqual([]);
+      expect(h.audit().at(-1)).toMatchObject({ decision: "deny", reason: "upstream-inspect-failed" });
+    });
+  }
+
+  it("a sync inspector's items are shown too, and a hook's items replace them", async () => {
+    STORED["t1"] = { status: 200, body: { owner: "me" } };
+    syncDecision = { decision: "elicit", items: ["from the request"] };
+    const a = harness({ method: "PATCH", path: "/things/t1", body: { title: "x" } });
+    await handleUpstreamRequest(a.args);
+    expect(a.messages()[0]).toContain('1. "from the request"');
+
+    hook = async () => ({ decision: "allow", items: ["from the stored record"] });
+    const b = harness({ method: "PATCH", path: "/things/t1", body: { title: "x" } });
+    await handleUpstreamRequest(b.args);
+    expect(b.messages()[0]).toContain('1. "from the stored record"');
+    expect(b.messages()[0]).not.toContain("from the request");
+  });
+
+  it("a hook that returns `items: undefined` does not drop the sync inspector's items", async () => {
+    syncDecision = { decision: "elicit", items: ["from the request"] };
+    hook = async () => ({ decision: "allow", items: undefined }) as unknown as InspectResult;
+    const h = harness({ method: "PATCH", path: "/things/t1", body: { title: "x" } });
+    await handleUpstreamRequest(h.args);
+    expect(h.messages()[0]).toContain('1. "from the request"');
+  });
+
+  it("a hook that returns an empty items list does not drop the sync inspector's items either", async () => {
+    syncDecision = { decision: "elicit", items: ["from the request"] };
+    hook = async () => ({ decision: "allow", items: [] });
+    const h = harness({ method: "PATCH", path: "/things/t1", body: { title: "x" } });
+    await handleUpstreamRequest(h.args);
+    expect(h.messages()[0]).toContain('1. "from the request"');
+  });
+
+  it("a statically elicit entry whose client advertises elicitation but has no way to ask is refused before the hook", async () => {
+    STORED["t1"] = { status: 200, body: { owner: "me" } };
+    const h = harness(
+      { method: "PATCH", path: "/things/t1", body: { title: "x" } },
+      {
+        server: { server: { getClientCapabilities: () => ({ elicitation: {} }) } },
+        ...withEntry({ decision: "elicit", category: "bulk_destructive" }),
+      },
+    );
+    await expect(handleUpstreamRequest(h.args)).rejects.toThrow(
+      "Operation patchThing requires user approval; outcome: transport-error",
+    );
+    expect(hookSpy).not.toHaveBeenCalled();
+    expect(h.fetchSpy).not.toHaveBeenCalled();
+    const lines = h.audit();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ operationId: "patchThing", decision: "elicit", elicitationOutcome: "transport-error" });
+  });
+
+  it("a statically elicit entry on a client that cannot be asked is refused before the hook: no lookup, no token", async () => {
+    STORED["t1"] = { status: 200, body: { owner: "me" } };
+    const elicitInput = vi.fn();
+    const h = harness(
+      { method: "PATCH", path: "/things/t1", body: { title: "x" } },
+      {
+        server: { server: { getClientCapabilities: () => ({ tools: {} }), elicitInput } },
+        ...withEntry({ decision: "elicit", category: "bulk_destructive" }),
+      },
+    );
+    await expect(handleUpstreamRequest(h.args)).rejects.toThrow(
+      "Operation patchThing requires user approval; outcome: unsupported",
+    );
+    expect(hookSpy).not.toHaveBeenCalled();
+    expect(h.fetchSpy).not.toHaveBeenCalled();
+    expect(elicitInput).not.toHaveBeenCalled();
+    const lines = h.audit();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({
+      operationId: "patchThing",
+      decision: "elicit",
+      elicitationOutcome: "unsupported",
+      category: "bulk_destructive",
+    });
+  });
+
+  it("items on an allowed request raise no dialog", async () => {
+    hook = async () => ({ decision: "allow", items: ["a record"] });
+    const h = harness({ method: "PATCH", path: "/things/t1", body: { title: "x" } });
+    await handleUpstreamRequest(h.args);
+    expect(h.elicitInput).not.toHaveBeenCalled();
+  });
+
+  it("an entry's upstreamLookupLimit raises the lookup budget to exactly that many", async () => {
+    STORED["t1"] = { status: 200, body: { owner: "me" } };
+    hook = async (_req, lookup) => {
+      for (let i = 0; i < 10; i++) await lookup.get("/things/t1");
+      return { decision: "allow" };
+    };
+    const ok = harness({ method: "PATCH", path: "/things/t1", body: { title: "x" } }, withEntry({ upstreamLookupLimit: 10 }));
+    await handleUpstreamRequest(ok.args);
+    expect(ok.upstream().map((c) => c.init.method)).toEqual([...Array.from({ length: 10 }, () => "GET"), "PATCH"]);
+
+    const over = harness({ method: "PATCH", path: "/things/t1", body: { title: "x" } }, withEntry({ upstreamLookupLimit: 9 }));
+    await expect(handleUpstreamRequest(over.args)).rejects.toThrow(/at most 9 reads per request/);
+    expect(over.upstream().map((c) => c.init.method)).toEqual(Array.from({ length: 9 }, () => "GET"));
+  });
+
+  for (const bad of [0, -1, 1.5, Number.NaN, MAX_UPSTREAM_LOOKUP_LIMIT + 1, "8"]) {
+    it(`an upstreamLookupLimit of ${JSON.stringify(bad)} (${typeof bad}) denies before the hook runs`, async () => {
+      const h = harness(
+        { method: "PATCH", path: "/things/t1", body: { title: "x" } },
+        withEntry({ upstreamLookupLimit: bad as number }),
+      );
+      await expect(handleUpstreamRequest(h.args)).rejects.toThrow();
+      expect(hookSpy).not.toHaveBeenCalled();
+      expect(h.fetchSpy).not.toHaveBeenCalled();
+      expect(h.audit().at(-1)).toMatchObject({ decision: "deny", reason: "upstream-lookup-limit-invalid" });
+    });
+  }
+
+  it("the battery reports an out-of-range upstreamLookupLimit", () => {
+    const sr: SurfaceReview = { ...SR, patchThing: { ...SR["patchThing"]!, upstreamLookupLimit: MAX_UPSTREAM_LOOKUP_LIMIT + 1 } };
+    expect(inspectUpstreamProblems({ spec: SPEC, surfaceReview: sr })).toEqual([
+      `patchThing: upstreamLookupLimit must be an integer from 1 to ${MAX_UPSTREAM_LOOKUP_LIMIT}`,
+    ]);
+    const lone: SurfaceReview = { ...SR, createThing: { decision: "allow", upstreamLookupLimit: 5 } };
+    expect(inspectUpstreamProblems({ spec: SPEC, surfaceReview: lone })).toEqual([
+      "createThing: upstreamLookupLimit without inspectUpstream",
+    ]);
+  });
 });

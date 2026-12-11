@@ -100,14 +100,19 @@ export function encodeLookupPath(template: string, params: Readonly<Record<strin
   });
 }
 
-/** Host-side read handed to `SurfaceReviewEntry.inspectUpstream`. */
+/** Host-side read handed to `SurfaceReviewEntry.inspectUpstream` and
+ *  `SurfaceReviewEntry.displayUpstream`. */
 export interface UpstreamLookup {
   /** GET `path` (with optional `query`) on this provider with the caller's
    *  credentials, through the same request handler as any other request:
    *  path guards, query policy, audit, no redirects. Only a path whose
    *  matched GET operation is a plain `allow` with no inspector or hook may
-   *  be read, at most four times per request; anything else throws before
-   *  any fetch, and any throw (awaited or not) denies the write that asked.
+   *  be read, at most four times per request (or the entry's
+   *  `upstreamLookupLimit`); anything else throws before
+   *  any fetch. For `inspectUpstream`, any throw (awaited or not) denies the
+   *  write that asked. For `displayUpstream`, a throw is the hook's to catch:
+   *  it may show less, and only a throw out of the hook itself (or a
+   *  malformed result) makes the scaffold ignore its result.
    *
    *  `path` is ENCODED: build it with `encodeLookupPath(template,
    *  req.pathParams)`, never by pasting decoded `pathParams` values (a `#`,
@@ -130,6 +135,45 @@ export interface InspectResult {
   message?: string;
   /** Inspector-extracted, primitives-only summary surfaced into elicitation forms. */
   summary?: Record<string, Primitive>;
+  /** One line per record the request acts on (e.g. each message of a bulk
+   *  delete), for one all-or-nothing approval. When the request is elicited
+   *  the scaffold shows EVERY item, numbered, straight after the headline, whatever
+   *  renderer runs; each is sanitised and cut at 200 characters. More than
+   *  the scaffold's item cap (25) denies the request before any dialog, so an
+   *  inspector must refuse a larger batch itself with a clearer message.
+   *  Like `summary`, items may carry upstream strings (they reach the user,
+   *  never the model). A hook's `items` replace the sync inspector's; a
+   *  hook that returns none (or an empty list) leaves them in place. */
+  items?: readonly string[];
+}
+
+/** What a `SurfaceReviewEntry.displayUpstream` hook may add to an approval:
+ *  shown facts and items only. It has no decision, category, reason or
+ *  message, and the scaffold copies nothing else from the hook's result.
+ *  A failed lookup does not void it (only a hook throw or a malformed result
+ *  does), and it must never carry a caught error's text. */
+export interface DisplayUpstreamResult {
+  summary?: Record<string, Primitive>;
+  items?: readonly string[];
+}
+
+/** What the user approved, handed to `SurfaceReviewEntry.afterApprovedWrite`:
+ *  the inspectors' (and display hook's) summary and the items, as shown.
+ *  Frozen. */
+export interface ApprovedWrite {
+  summary?: Readonly<Record<string, Primitive>>;
+  items?: readonly string[];
+}
+
+/** What a `SurfaceReviewEntry.afterApprovedWrite` hook may report. */
+export interface AfterApprovedWriteResult {
+  /** Caller-facing warnings, added to the result envelope as `warnings`. At
+   *  most 5, each a non-empty string of at most 1000 characters. They reach
+   *  the model: fixed text only, never an upstream or request string. */
+  warnings?: readonly string[];
+  /** Short audit code (`^[a-z0-9][a-z0-9-]{0,63}$`) for the post-write audit
+   *  line written when there are warnings. */
+  reason?: string;
 }
 
 /** Deployment vars visible to an inspector (the worker's wrangler `vars`,
@@ -184,6 +228,71 @@ export interface SurfaceReviewEntry {
    *  shows to the user in the approval dialog, never to the model. A throw
    *  from the hook is reported to the caller without its text. */
   inspectUpstream?: (req: InspectRequest, lookup: UpstreamLookup, env?: InspectEnv) => Promise<InspectResult>;
+  /** Lookups `inspectUpstream` may make per request, when the default of
+   *  four is too few (a hook that reads every record of a bulk write). An
+   *  integer from 1 to the scaffold's ceiling (25); any other value denies
+   *  the request (the provider battery reports it). */
+  upstreamLookupLimit?: number;
+  /** Display-only upstream read for an approval. Runs only when the
+   *  request's final decision is `elicit`, after every inspector and hook,
+   *  on a JSON or empty body, and only when the request can be asked (an
+   *  approval gate, or a client that can show a form); otherwise it is
+   *  skipped. It can never change the decision, category, reason or message.
+   *  Its lookups are the same plain-allow reads as `inspectUpstream` (at
+   *  most four). A throw from the hook or a malformed result is ignored: the
+   *  approval goes out without it.
+   *
+   *  A lookup may throw (refused before any fetch, or failed). The hook may
+   *  catch that and show less (e.g. "payee unknown"); unlike
+   *  `inspectUpstream`, a failed lookup does NOT void the hook's result. The
+   *  hook must never put a caught error's text into `summary` or `items`:
+   *  those reach the Display and the audit.
+   *
+   *  Merge: the inspectors' `summary` keys come first, in their order and
+   *  with their values; then the hook's keys the inspectors did not set. The
+   *  hook's `items` are used only when the inspectors produced none (more
+   *  than the scaffold's item cap, 25, is malformed and ignored). The result
+   *  is read once. Everything it adds is in the approval Display and covered
+   *  by its digest, so on replay it reads again and a changed answer asks
+   *  for a fresh approval. Like `inspectUpstream` summaries, its strings
+   *  reach the user, never the model. The provider battery reports it on a
+   *  `deny` entry, or on an `allow` entry with no `inspect` (it could never
+   *  run).
+   *
+   *  Renderer contract: the hook's keys reach renderers in
+   *  `inspectorSummary`, after every inspector key. A hook must not reuse a
+   *  key any inspector on the same entry sets. A renderer must accept any
+   *  primitive for a hook key and never throw on one: a renderer that throws
+   *  turns this hook's fail-open into a refusal. */
+  displayUpstream?: (req: InspectRequest, lookup: UpstreamLookup, env?: InspectEnv) => Promise<DisplayUpstreamResult>;
+  /** Post-write check after an APPROVED write. Runs only when the request's
+   *  final decision was `elicit` and it was accepted in band or granted by
+   *  the approval gate, the write was sent and the upstream answered 2xx
+   *  (not on a `returnAs: "stage"` download), on a JSON or empty body. It
+   *  never runs for an allow, a deny, a pending or refused approval, a
+   *  declined dialog or a non-2xx answer.
+   *
+   *  For an upstream with no conditional update: an approval binds what was
+   *  read before it, and an edit landing between that read and the write is
+   *  applied unseen. The hook may read again (the same plain-allow GETs as
+   *  `inspectUpstream`, at most four) and compare with `approved`, what the
+   *  user was shown. It detects such a race after the fact; it cannot
+   *  prevent or undo it.
+   *
+   *  Its only effect is `warnings`, added to the result envelope, and one
+   *  audit line (`phase: "post-write"`). It can never change the envelope's
+   *  status, success, result or errors, so a successful write is never
+   *  turned into a failure. A throw, a malformed result, or a failed lookup
+   *  while the hook reports no warning adds one fixed "could not verify"
+   *  warning (no hook or lookup text). The provider battery reports it on a
+   *  `deny` entry, or on an `allow` entry with no `inspect` (it could never
+   *  run). */
+  afterApprovedWrite?: (
+    req: InspectRequest,
+    approved: ApprovedWrite,
+    lookup: UpstreamLookup,
+    env?: InspectEnv,
+  ) => Promise<AfterApprovedWriteResult | undefined>;
   /** Best-effort JSON-body normalizer, applied by the request handler BEFORE
    *  the effective payload is resolved — so inspection, the elicit dialog, and
    *  the upstream send all see the same normalized payload (the inspected ==
@@ -211,6 +320,44 @@ export interface SurfaceReviewEntry {
   normalizeComposedText?: (text: string) => string | undefined;
   /** Per-op override; runs ahead of `provider.elicitRenderers[category]`. */
   elicit?: ElicitRenderer;
+  /** Out-of-band approval (Papers Please) refinements for an `elicit`
+   *  decision (integration design §4.1). Read only when the deployment has an
+   *  `APPROVALS` binding (and by the provider battery). Primitive types only:
+   *  `packages/shared` does not depend on the Papers Please contract package. */
+  approval?: SurfaceReviewApproval;
+}
+
+/** See `SurfaceReviewEntry.approval`. */
+export interface SurfaceReviewApproval {
+  /** Default 2. */
+  tier?: 1 | 2 | 3;
+  /** Lowest tier tenant policy may set; default = `tier` (at most 2). */
+  minTier?: 1 | 2;
+  /** Default "once". Only "once" is accepted this phase: the gate refuses
+   *  a reusable grant as a configuration error (it would be redeemed without
+   *  the request and display digests). */
+  grant?: "once" | { maxReuseSeconds: number };
+  /** Stable label for the thing acted on, from path params only (it is
+   *  called with a request holding nothing but a copy of `pathParams`).
+   *  Default: `{ kind: "path", value: <path as sent> }`. `kind` matches
+   *  `^[a-z][a-z0-9_-]{0,31}$`. Shown on the approval page and used for
+   *  cool-down. */
+  target?: (req: InspectRequest) => { kind: string; value: string };
+  /** Plain description of the action (§4.8): static text, `{target}` is
+   *  replaced by the target's value. Default: the operation's OpenAPI
+   *  `summary`, else "Requires approval: <operationId>". */
+  describe?: string;
+  /** A vault secret release (browser provider plan §2.3, §2.7): the vault
+   *  entry this approval releases, read from the frozen request (its body;
+   *  so the request digest covers it). Sent as `ApprovalRequest.release`.
+   *  `ref` must pass the contract's `isReleaseRef` and `version`, when set,
+   *  `isReleaseVersion`; anything else (or a throw) denies. Only on a static
+   *  `elicit` entry for a POST operation at tier and minTier 2 or above (the
+   *  provider battery checks it; the gate refuses a lower tier). Without an
+   *  `APPROVALS` binding the request handler denies the operation outright:
+   *  no in-band form ever stands in for a release approval. Primitive types
+   *  only, like the rest of this interface. */
+  release?: (req: InspectRequest) => { ref: string; version?: string };
 }
 
 export type SurfaceReview = Readonly<Record<string, SurfaceReviewEntry>>;

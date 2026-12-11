@@ -1,20 +1,51 @@
 import type { OpenApiOperation, OpenApiSpec } from "@local/spec-loaders-google-discovery";
 import type {
+  ApprovedWrite,
   Decision,
   ElicitRenderer,
   InspectMultipartPart,
   InspectRequest,
   InspectResult,
+  Primitive,
   SurfaceReview,
   SurfaceReviewEntry,
 } from "@local/shared";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { hasUnsafePathSegment, matchOperation } from "./path-matcher";
 import { truncateForReturn } from "./truncate";
-import { auditLog, redactAuditEntry, type AuditEntry } from "./audit";
+import { auditLog, redactAuditEntry, type AuditApproval, type AuditEntry } from "./audit";
 import { mostRestrictive } from "./restrict";
-import { MAX_DIALOG_QUERY_PAIRS, runElicitation, ToolError } from "./elicit";
+import {
+  elicitationModes,
+  elicitationRefusal,
+  MAX_DIALOG_ITEMS,
+  MAX_DIALOG_QUERY_PAIRS,
+  renderApprovalDialog,
+  runElicitation,
+  ToolError,
+  type RunElicitationArgs,
+} from "./elicit";
+import {
+  actionFor,
+  approvalRef,
+  ApprovalUnavailable,
+  DIGEST_HEX_RE,
+  requestDigestHex,
+  sha256Hex,
+  specSummaryOf,
+  targetFor,
+  toContractDisplay,
+  unavailableMessage,
+  type ApprovalGate,
+  type DigestBody,
+  type DigestMultipartPart,
+  type DigestStagedMultipartPart,
+  type GateOutcome,
+  type RequestDigestFields,
+  type RequestResult,
+} from "./approval";
 import { deepFreeze } from "./freeze";
+import { AFTER_WRITE_UNVERIFIED_WARNING, runAfterApprovedWrite } from "./after-approved-write";
 import { allowPiiInLogs, debugLog } from "./config";
 import { buildUpstreamUrl } from "./build-upstream-url";
 import type { PutFileResult } from "./staging/putfile-capability";
@@ -57,20 +88,76 @@ import {
 } from "./staging/staged-file";
 import type { PutFileCapabilityDeps } from "./staging/putfile-capability";
 import { DEFAULT_COMPOSE_MAX_BYTES, DEFAULT_TRANSFER_TIMEOUT_MS } from "./staging/types";
-import { auditQueryKeys, checkQuery } from "./query-policy";
-import { createUpstreamLookup, UpstreamLookupError } from "./upstream-lookup";
+import { AUDIT_QUERY_KEY_MAX_CODE_POINTS, auditQueryKeys, checkQuery } from "./query-policy";
+import {
+  createUpstreamLookup,
+  MAX_UPSTREAM_LOOKUPS,
+  resolveUpstreamLookupLimit,
+  UpstreamLookupError,
+} from "./upstream-lookup";
+import { isRead, runGuardFor, type RunGuard } from "./run-guard";
 import { canonicalJsonContentType, JSON_ESSENCE_RE, parseMediaType } from "./content-type-policy";
+import type { TransportMeta, UpstreamTransport } from "./api-provider";
+import type { ReleaseRequest } from "./approval/gate";
+import { isReleaseRef, isReleaseVersion } from "@papers-please/contract";
+import { NO_RELEASE } from "./secrets/texts";
+import { REDACTED, scrubDeep } from "./secrets/scrub";
 import { collectUntrustedPointers, fenceUntrusted, untrustedPointersForStatus } from "./untrusted-fence";
 
 const DECISIONS: ReadonlySet<unknown> = new Set<Decision>(["allow", "elicit", "deny"]);
 
 /** A hook result the handler can act on: an object with a known decision
- *  and, when present, an object `summary`. Anything else is a deny. */
+ *  and, when present, an object `summary` and an `items` array of strings.
+ *  Anything else is a deny. */
 function isInspectResult(r: unknown): r is InspectResult {
   if (r === null || typeof r !== "object") return false;
-  const { decision, summary } = r as { decision?: unknown; summary?: unknown };
+  const { decision, summary, items } = r as { decision?: unknown; summary?: unknown; items?: unknown };
   if (!DECISIONS.has(decision)) return false;
+  if (items !== undefined && !(Array.isArray(items) && items.every((i) => typeof i === "string"))) return false;
   return summary === undefined || (summary !== null && typeof summary === "object" && !Array.isArray(summary));
+}
+
+/** A plain object: `{}` literal or a null-prototype record, never an array,
+ *  class instance or boxed value. */
+function isPlainRecord(v: unknown): v is Record<string, unknown> {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return false;
+  const proto = Object.getPrototypeOf(v) as unknown;
+  return proto === Object.prototype || proto === null;
+}
+
+/** A `displayUpstream` result the handler may show, read ONCE into plain
+ *  data (a getter or Proxy cannot pass validation and then change, or throw
+ *  on a later read): a plain object whose `summary`, when present, is a plain
+ *  record of primitives and whose `items`, when present, is at most
+ *  `MAX_DIALOG_ITEMS` strings. Anything else, including a throw while
+ *  reading, gives `undefined` and is ignored (the approval goes out without
+ *  it). Only `summary` and `items` are read. */
+function snapshotDisplayUpstreamResult(r: unknown): { summary?: Record<string, Primitive>; items?: string[] } | undefined {
+  try {
+    if (!isPlainRecord(r)) return undefined;
+    const rawSummary: unknown = r.summary;
+    const rawItems: unknown = r.items;
+    const out: { summary?: Record<string, Primitive>; items?: string[] } = {};
+    if (rawSummary !== undefined) {
+      if (!isPlainRecord(rawSummary)) return undefined;
+      const summary: Record<string, Primitive> = {};
+      for (const [k, v] of Object.entries(rawSummary)) {
+        if (typeof v !== "string" && typeof v !== "boolean" && typeof v !== "number") return undefined;
+        // defineProperty keeps a "__proto__" key an own property.
+        Object.defineProperty(summary, k, { value: v, enumerable: true, writable: true, configurable: true });
+      }
+      out.summary = summary;
+    }
+    if (rawItems !== undefined) {
+      if (!Array.isArray(rawItems)) return undefined;
+      const items: unknown[] = Array.from(rawItems as unknown[]);
+      if (items.length > MAX_DIALOG_ITEMS || !items.every((i) => typeof i === "string")) return undefined;
+      out.items = items as string[];
+    }
+    return out;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface MultipartPart {
@@ -605,6 +692,96 @@ export interface HandleArgs<P extends Record<string, unknown>> {
   /** `STAGING_COMPOSE_MAX_BYTES` / `STAGING_TRANSFER_TIMEOUT_MS`; defaults
    *  apply when absent. */
   stagingLimits?: { composeMaxBytes?: number; transferTimeoutMs?: number };
+
+  /** Papers Please approval gate (`approvalGate(env.APPROVALS, …)`). Absent:
+   *  today's path, unchanged (form dialog where the client declares it, else
+   *  `unsupported`). Present: every `elicit` decision goes through it and the
+   *  form dialog is never used (plan Behaviour 1, decision 6). */
+  approvalGate?: ApprovalGate;
+  /** `provider.name`: the capability is `<providerName>:<operationId>`.
+   *  Required with a gate; absent or empty, a gated call is denied. */
+  providerName?: string;
+  /** Takes this run's approval slot (synchronously, right before an
+   *  approval is created). Required with a gate: absent, a call that would
+   *  create an approval is denied (fail closed); a grant can still be redeemed. */
+  approvalSlot?: () => boolean;
+  /** The MCP request's `_meta`. Log-only (`approval-caps` debug line):
+   *  no decision reads it (integration design §6.3). */
+  requestMeta?: Record<string, unknown>;
+  /** Called once per approval this call created (`pending`), for the
+   *  session's `approvalId → action` and `requestDigest → displayDigest`
+   *  memory. A throw is ignored. */
+  onApprovalCreated?: (approvalId: string, action: string, requestDigest: string, displayDigest: string) => void;
+  /** The session's memory of the approval it last created for a
+   *  `requestDigest` (best effort, plan decision 13): names the approval on
+   *  the `granted` audit line and detects `grant-display-changed`. Never
+   *  decides anything. A throw reads as unknown. */
+  recallApproval?: (requestDigest: string) => { approvalId: string; displayDigest: string } | undefined;
+  /** `false` for a call that may redeem a grant but never create an approval
+   *  (`__stagingHost.stageFromUpstreamJson`: the model gets no envelope it
+   *  could await). Its `approvalSlot` already answers no; this says why, so
+   *  the refusal and the audit line do not read as the per-run cap (CR
+   *  finding 2). */
+  mayCreateApproval?: boolean;
+  /** The provider's per-session transport (`ApiProvider.createTransport`,
+   *  browser provider plan §2.3). Present: the upstream send is
+   *  `send(url, init, meta)` instead of the global `fetch`, with the same
+   *  URL and init, and its answer goes through the same `finishUpstream`;
+   *  a host-assembled body (`composed`, `multipart[].staged`) and
+   *  `returnAs: "stage"` are denied (`transport-unsupported-body`) before any
+   *  staged read, approval or token mint. Absent: `fetch` exactly as before. */
+  upstreamTransport?: UpstreamTransport;
+  /** True only on the inner args of a host-initiated inspector lookup
+   *  (`upstream-lookup.ts` sets it); it becomes `TransportMeta.lookup`. Never
+   *  read from the sandbox ctx (`pickSandboxCtx` does not carry it). */
+  upstreamLookup?: boolean;
+}
+
+/** `errors[0].message` of an `approval_pending` envelope (integration design §4.6). */
+export const APPROVAL_PENDING_MESSAGE =
+  "This request needs the user's approval. Call the await_approval tool with approvalId, then send exactly the same request again.";
+/** Appended (after a space) to the pending message when Papers Please
+ *  notified no device. */
+export const APPROVAL_NOT_NOTIFIED_SENTENCE =
+  "No device was notified; ask the user to open the approval page at `url`.";
+/** Fixed messages of the other creation outcomes, by error code. None is
+ *  interpolated: the values are in the envelope's `approval` object. */
+export const APPROVAL_REFUSAL_MESSAGES = {
+  approval_link_required:
+    "This request needs the user's approval, but their account is not linked to an approval device yet. Give the user approval.linkUrl and approval.userCode to link it, then send the request again.",
+  approval_not_enrolled:
+    "This request needs the user's approval, but they have no approval device set up. Give the user approval.enrolUrl to set one up, then send the request again.",
+  approval_cooling_down:
+    "Not sent: the user recently declined a request like this. Tell the user; do not send it again before approval.retryAfterSeconds have passed.",
+  approval_rate_limited:
+    "Not sent: too many approval requests. Tell the user; do not retry before approval.retryAfterSeconds have passed.",
+  approval_session_locked:
+    "Not sent: approval requests from this session are locked. Tell the user; do not retry before approval.retryAfterSeconds have passed.",
+} as const;
+/** `approval_one_per_run`: this run's approval slot is taken (no `approval` object). */
+export const APPROVAL_ONE_PER_RUN_MESSAGE =
+  "Not sent: this run has already asked for an approval. Put each operation that needs approval in its own execute call, and send this request again once the earlier approval is settled.";
+/** `approval_needs_request`: this call may redeem an approval but never ask
+ *  for one (`__stagingHost.stageFromUpstreamJson`, which answers no envelope
+ *  the model could await). Nothing was sent and no approval was created (CR
+ *  finding 2; no `approval` object). */
+export const APPROVAL_NEEDS_REQUEST_MESSAGE =
+  "Not sent: this request needs the user's approval, and this call cannot ask for one. Send the same request with codemode.request first and follow the approval it returns; once it is approved, this call goes through.";
+
+export type ApprovalErrorCode =
+  | "approval_pending"
+  | "approval_one_per_run"
+  | "approval_needs_request"
+  | keyof typeof APPROVAL_REFUSAL_MESSAGES;
+
+/** What a gated call that was not granted resolves to: no upstream request
+ *  was made (`status: 0`). */
+export interface ApprovalEnvelope {
+  success: false;
+  status: 0;
+  result: null;
+  errors: [{ code: ApprovalErrorCode; message: string }];
+  approval?: Record<string, string | number>;
 }
 
 /** Status words for a staged reference that does not resolve; the opener's
@@ -697,13 +874,63 @@ function emitAudit<P extends Record<string, unknown>>(
   // H1: redact PII-bearing audit fields by default; preserve operational
   // metadata (deployment/operationId/decision/category/reason/principalId/ts).
   // Opt back in by setting `ALLOW_PII_IN_LOGS="true"` in wrangler.jsonc vars.
-  const finalEntry = allowPiiInLogs(args.env) ? enriched : redactAuditEntry(enriched);
+  const redacted = allowPiiInLogs(args.env) ? enriched : redactAuditEntry(enriched);
+  // With a transport the line is scrubbed now, before it is deferred: a
+  // released value the sandbox put in a path, query key or form field must
+  // never reach a log (Card I adjudication fix 2).
+  const finalEntry =
+    args.upstreamTransport !== undefined ? scrubAuditForTransport(redacted, args.upstreamTransport) : redacted;
 
   if (args.audit.waitUntil) {
     args.audit.waitUntil(Promise.resolve().then(() => auditLog(finalEntry)));
   } else {
     auditLog(finalEntry);
   }
+}
+
+/** A reason that is one of the handler's fixed codes (fail-closed audit). */
+const FIXED_AUDIT_REASON = /^[a-z][a-z0-9-]{0,63}$/;
+
+/**
+ * An AUDIT line scrubbed with the transport's live and purged values
+ * (`transport.scrubValues()`, read synchronously). Every string and key is
+ * scrubbed (`scrubDeep`); before that, a query key cut to
+ * `AUDIT_QUERY_KEY_MAX_CODE_POINTS` (ending in `…`) is replaced whole, since
+ * a cut value is no longer recognisable (the input entry is not mutated). With no values the entry itself is
+ * returned. When the values cannot be read (a throw, or not a list of
+ * strings) the line fails closed: `path` is `[redacted]`, `queryKeys` and
+ * `elicitFields` are dropped, and a `reason` that is not a fixed code is
+ * `[redacted]`; every other field is kept.
+ */
+export function scrubAuditForTransport(entry: AuditEntry, transport: UpstreamTransport): AuditEntry {
+  let values: unknown;
+  try {
+    values = transport.scrubValues();
+  } catch {
+    values = undefined;
+  }
+  if (!Array.isArray(values) || !values.every((v) => typeof v === "string")) {
+    const { queryKeys: _q, elicitFields: _e, ...rest } = entry;
+    return {
+      ...rest,
+      path: REDACTED,
+      ...(entry.reason !== undefined
+        ? { reason: FIXED_AUDIT_REASON.test(entry.reason) ? entry.reason : REDACTED }
+        : {}),
+    };
+  }
+  if (values.length === 0) return entry;
+  // Cut keys first, on a copy: the scrub can shorten a cut key below the cap
+  // and hide that it was cut, leaving the rest of a value's form in the line.
+  const precut: AuditEntry = Array.isArray(entry.queryKeys)
+    ? {
+        ...entry,
+        queryKeys: entry.queryKeys.map((k) =>
+          typeof k === "string" && k.endsWith("…") && [...k].length === AUDIT_QUERY_KEY_MAX_CODE_POINTS ? REDACTED : k,
+        ),
+      }
+    : entry;
+  return scrubDeep(precut, values as string[]) as AuditEntry;
 }
 
 // Header names sandbox code may NOT supply via ctx.headers. Auth material
@@ -834,8 +1061,47 @@ export function failureReason(err: unknown): string {
   return "upstream-request-failed";
 }
 
+/** Run-guard state of one call, read by `handleUpstreamRequest`'s catch. */
+interface GateState {
+  guard?: RunGuard | undefined;
+  /** True while a statically gated call is between the early run-guard check
+   *  and an accepted dialog: any throw in that span stops the run. */
+  armed: boolean;
+  /** Set once a once-grant was redeemed: reports the outcome to Papers
+   *  Please, at most once (later calls are no-ops). */
+  reportGrant?: (outcome: "executed" | "failed", upstreamStatus?: number) => void;
+  /** True once the request was dispatched (`beginSent` ran): its bytes may
+   *  have reached the upstream, so the grant is reported `executed` even if
+   *  nothing came back. Mirrors the run guard's `sentEarlier`, which records
+   *  a dispatched call with status 0 ("may have changed state"). */
+  dispatched?: boolean;
+}
+
 export async function handleUpstreamRequest<P extends Record<string, unknown>>(
   args: HandleArgs<P>,
+): Promise<unknown> {
+  const st: GateState = { armed: false };
+  try {
+    return await handleUpstreamRequestInner(args, st);
+  } catch (err) {
+    // §1 read fail closed: a statically gated call refused before its dialog
+    // was accepted stops the run. Its own error is rethrown unchanged (§5).
+    // Nested inspector lookups carry no run key, so `guard` is unset there.
+    if (st.armed) st.guard?.stop();
+    throw err;
+  } finally {
+    // A redeemed grant with no upstream answer: `failed` only while nothing
+    // was dispatched (token mint or the transfer gate failed, or the early
+    // run-guard re-check refused). Once the request went out its bytes may
+    // have executed, so it is `executed` (CR finding 4). A no-op once the
+    // answer was reported.
+    st.reportGrant?.(st.dispatched ? "executed" : "failed");
+  }
+}
+
+async function handleUpstreamRequestInner<P extends Record<string, unknown>>(
+  args: HandleArgs<P>,
+  st: GateState,
 ): Promise<unknown> {
   const { spec, surfaceReview } = args;
   // Entry validation (malformed requests): before anything reads the ctx, so a
@@ -1024,6 +1290,32 @@ export async function handleUpstreamRequest<P extends Record<string, unknown>>(
     throw new ToolError(`Operation ${op.operationId} is denied by surface review`);
   }
 
+  // Run guard (run-guard plan §2, §3, §7): once a gate in this run did not end
+  // in "accepted", a non-read call is refused here, before any inspection,
+  // upstream lookup, dialog or token mint. It resolves (does not throw) with
+  // the fixed envelope. The entry's static category decides what is a read.
+  const runGuard = runGuardFor(args.runKey);
+  /** The §8 audit line of a refusal; one helper so both refusal sites agree. */
+  const auditRunStopped = (): void =>
+    emitAudit(args, {
+      deployment: args.deploymentName,
+      method: ctx.method,
+      path: ctx.path,
+      operationId: op.operationId,
+      decision: "deny",
+      ...(review.category ? { category: review.category } : {}),
+      reason: "run-stopped",
+      approval: { state: "run-stopped" },
+      ...queryAudit,
+      ts: new Date().toISOString(),
+    });
+  if (runGuard?.stopped && !isRead(review)) {
+    auditRunStopped();
+    return runGuard.refusal();
+  }
+  st.guard = runGuard;
+  st.armed = review.decision === "elicit";
+
   // D-2: refuse a query name the operation does not declare (or a forbidden
   // one, or a non-primitive value) before the URL is built, so it never
   // reaches inspection, approval, token mint or the wire.
@@ -1117,6 +1409,18 @@ export async function handleUpstreamRequest<P extends Record<string, unknown>>(
   // normaliser, and enforce the exact assembled length. No R2 object is
   // opened until the request is approved and the token minted.
   const stagedParts = Array.isArray(ctx.multipart) && ctx.multipart.some((p) => p.staged !== undefined);
+  // A provider transport (plan §2.3) carries a body in memory and answers in
+  // memory: a host-assembled body or a staged download is refused here,
+  // before any staged read, inspector, approval or token mint.
+  if (
+    args.upstreamTransport !== undefined &&
+    (composedSegments !== undefined || stagedParts || ctx.returnAs === "stage")
+  ) {
+    denyMalformed(
+      "transport-unsupported-body",
+      `Operation ${op.operationId}: staged files (\`composed\`, \`multipart[].staged\`, \`returnAs: "stage"\`) cannot be sent through this provider's transport`,
+    );
+  }
   let stagedEff: Extract<EffectiveBody, { kind: "composed" }> | undefined;
   if (composedSegments !== undefined || stagedParts) {
     const auditDeny = (reason: string, cat?: string, staging?: AuditEntry["staging"]): void =>
@@ -1213,6 +1517,22 @@ export async function handleUpstreamRequest<P extends Record<string, unknown>>(
   // Human-readable explanation from the inspector, surfaced to the caller on deny.
   // `reason` stays the terse audit code; `denyMessage` is the caller-facing prose.
   let denyMessage: string | undefined;
+  /** A secret release (`approval.release`, browser provider plan §2.3) needs
+   *  the out-of-band gate: without one it is denied outright (S17), before
+   *  any lookup, form or token mint. A throwing read counts as set. */
+  const denyReleaseWithoutGate = (): void => {
+    if (args.approvalGate !== undefined) return;
+    let configured: boolean;
+    try {
+      configured = review.approval?.release !== undefined;
+    } catch {
+      configured = true;
+    }
+    if (!configured) return;
+    // A gated call refused before its dialog is not accepted: it stops the run (§1).
+    runGuard?.stop();
+    denyMalformed("release-needs-approvals", NO_RELEASE, category ?? "malformed");
+  };
 
   // Provider-declared payload normalization (SurfaceReviewEntry.normalizeBody):
   // best-effort repair of the parsed JSON body (e.g. Gmail rewriting a
@@ -1262,6 +1582,8 @@ export async function handleUpstreamRequest<P extends Record<string, unknown>>(
   const gated =
     review.inspect !== undefined || review.decision === "elicit" || review.inspectUpstream !== undefined;
   let inspectResult: InspectResult | undefined;
+  // The frozen request inspectors saw; a `displayUpstream` hook gets the same.
+  let shownReq: InspectRequest | undefined;
   // What the approval dialog renders: the parsed JSON payload that is sent,
   // or nothing when the payload cannot be shown (see `opaquePayload`).
   let renderBody: unknown = nctx.body;
@@ -1308,6 +1630,11 @@ export async function handleUpstreamRequest<P extends Record<string, unknown>>(
           sendEff.kind === "multipart" ||
           (sendEff.kind === "composed" && sendEff.metas.length === 0)
         ) {
+          // A statically gated call refused before its dialog is not
+          // accepted: it stops the run (§1, read fail closed). The control is
+          // the wrapper's armed catch, which stops the run on this throw; this
+          // explicit stop is belt-and-braces.
+          if (review.decision === "elicit") runGuard?.stop();
           denyMalformed(
             "opaque-body-on-approval-op",
             `Operation ${op.operationId} requires approval but its body cannot be shown; send it as JSON (object \`body\`) or omit it`,
@@ -1316,6 +1643,7 @@ export async function handleUpstreamRequest<P extends Record<string, unknown>>(
         opaquePayload = describeOpaque(nctx, sendEff);
       }
     }
+    shownReq = inspectReq;
     if (review.inspect) {
       // Freeze the derived request so inspectors cannot mutate what will be sent,
       // matching the deepFreeze protection previously applied to ctx.body.
@@ -1351,6 +1679,9 @@ export async function handleUpstreamRequest<P extends Record<string, unknown>>(
     if (review.inspectUpstream !== undefined && review.inspect === undefined) {
       denyMalformed("upstream-inspector-without-inspect");
     }
+    // A statically `elicit` release entry ends in the gate or a deny: without
+    // a gate, deny before the hook spends any lookup.
+    if (review.decision === "elicit" && decision !== "deny") denyReleaseWithoutGate();
     if (review.inspectUpstream !== undefined && decision !== "deny") {
       // F1-2b: the async hook may read plain-allow GETs (minting the token
       // before the decision). It never runs on a body it cannot read: an
@@ -1361,7 +1692,43 @@ export async function handleUpstreamRequest<P extends Record<string, unknown>>(
           `Operation ${op.operationId} checks upstream state before sending and takes a JSON \`body\` only`,
         );
       }
-      const session = createUpstreamLookup(args, handleUpstreamRequest);
+      // An entry that is statically `elicit` ends in a dialog or a deny
+      // whatever the hook returns (`mostRestrictive` never lowers it). A
+      // client that cannot be asked is refused here, before the hook reads
+      // anything: otherwise each such call would cost the hook's lookups
+      // (uncounted by the per-run call budget) only to be refused after.
+      // Same outcome, audit line and error as `runElicitation` gives.
+      // With an approval gate the approval never goes in band, so whether the
+      // client can show a form is irrelevant: the gate decides below.
+      const cannotAsk =
+        review.decision === "elicit" && args.approvalGate === undefined
+          ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            elicitationRefusal(args.server as any)
+          : undefined;
+      if (cannotAsk !== undefined) {
+        emitAudit(args, {
+          deployment: args.deploymentName,
+          method: ctx.method,
+          path: ctx.path,
+          operationId: op.operationId,
+          decision: "elicit",
+          elicitationOutcome: cannotAsk,
+          ...(category ? { category } : {}),
+          ...(reason ? { reason } : {}),
+          ...queryAudit,
+          ts: new Date().toISOString(),
+        });
+        // A gate that cannot ask is not accepted: it stops the run (§1). The
+        // control is the wrapper's armed catch, which stops the run on this
+        // throw; this explicit stop is belt-and-braces.
+        runGuard?.stop();
+        throw new ToolError(`Operation ${op.operationId} requires user approval; outcome: ${cannotAsk}`);
+      }
+      // A lookup budget outside the scaffold's range is a misconfiguration:
+      // refused before the hook runs, never clamped.
+      const lookupLimit =
+        resolveUpstreamLookupLimit(review.upstreamLookupLimit) ?? denyMalformed("upstream-lookup-limit-invalid");
+      const session = createUpstreamLookup(args, handleUpstreamRequest, lookupLimit);
       let r: InspectResult | undefined;
       let failure: unknown;
       try {
@@ -1394,10 +1761,15 @@ export async function handleUpstreamRequest<P extends Record<string, unknown>>(
       }
       decision = merged;
       const summary = { ...inspectResult?.summary, ...r.summary };
+      // A hook's items replace the sync inspector's; a hook with none (the
+      // key absent, `undefined` or an empty list) leaves them in place, so
+      // the dialog never lists fewer records than an inspector named.
+      const mergedItems = r.items !== undefined && r.items.length > 0 ? r.items : inspectResult?.items;
       inspectResult = {
         ...inspectResult,
         ...r,
         decision,
+        ...(mergedItems !== undefined ? { items: mergedItems } : {}),
         ...(Object.keys(summary).length > 0 ? { summary } : {}),
       };
     }
@@ -1420,7 +1792,21 @@ export async function handleUpstreamRequest<P extends Record<string, unknown>>(
     throw new ToolError(denyMessage ?? `Operation ${op.operationId} is denied by surface review`);
   }
 
+  /** With a gate: the body marshalled once before the request was digested;
+   *  exactly these bytes are sent. */
+  let approvedBody: ReturnType<typeof marshalBody> | undefined;
+  /** The once-grant redeemed by the gate in this call: `TransportMeta.grantId`. */
+  let grantId: string | undefined;
+  /** Set once an `elicit` request was accepted or granted: what was shown. */
+  let approvedShown: ApprovedWrite | undefined;
   if (decision === "elicit") {
+    // The call may have waited (staged-ref reads, an upstream hook) since the
+    // early check: a run stopped meanwhile opens no further dialog (§2, §7).
+    if (runGuard?.stopped && !isRead(review)) {
+      auditRunStopped();
+      return runGuard.refusal();
+    }
+    denyReleaseWithoutGate();
     debugLog(
       args.env,
       "elicit-branch",
@@ -1438,12 +1824,99 @@ export async function handleUpstreamRequest<P extends Record<string, unknown>>(
     // `queryCheck.keys` are exactly the defined query names (see `checkQuery`).
     const queryPairCount = queryCheck.keys.length;
     if (queryPairCount > MAX_DIALOG_QUERY_PAIRS) {
+      // A gated call refused before its dialog is not accepted: it stops the
+      // run (§1, read fail closed).
+      runGuard?.stop();
       denyMalformed(
         "too-many-query-params-for-dialog",
         `Operation ${op.operationId} requires approval but its query has ${queryPairCount} parameters; at most ${MAX_DIALOG_QUERY_PAIRS} can be shown in the approval dialog`,
       );
     }
-    await runElicitation({
+    // Every item is shown (one line per record the request acts on), so a
+    // list too long to show is refused before any dialog.
+    let items = inspectResult?.items;
+    if (items !== undefined && items.length > MAX_DIALOG_ITEMS) {
+      runGuard?.stop(); // as above (§1)
+      denyMalformed(
+        "too-many-items-for-dialog",
+        `Operation ${op.operationId} requires approval but acts on ${items.length} records; at most ${MAX_DIALOG_ITEMS} can be listed in the approval dialog`,
+      );
+    }
+    let shownSummary = inspectResult?.summary;
+    // Display-only upstream read (`displayUpstream`): facts and items for
+    // the approval, nothing else. It runs on a JSON or empty body only, and
+    // only when the request can be asked (a gate, or a client that can show
+    // a form): otherwise the refusal below runs unchanged, with no read. It
+    // fails open: a hook throw or malformed result is ignored and the
+    // approval goes out without it; a failed lookup is not (the hook may
+    // catch it and show less). Whatever it adds goes into
+    // `elicitArgs`, so it is in the Display and its digest.
+    if (
+      review.displayUpstream !== undefined &&
+      shownReq !== undefined &&
+      (sendEff.kind === "json" || sendEff.kind === "none") &&
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (args.approvalGate !== undefined || elicitationRefusal(args.server as any) === undefined)
+    ) {
+      const session = createUpstreamLookup(args, handleUpstreamRequest, MAX_UPSTREAM_LOOKUPS);
+      let r: ReturnType<typeof snapshotDisplayUpstreamResult>;
+      let threw = false;
+      try {
+        // Read once, straight away: validation and the merge use the snapshot.
+        r = snapshotDisplayUpstreamResult(await review.displayUpstream(deepFreeze(shownReq), session.lookup, args.env));
+      } catch {
+        threw = true;
+      } finally {
+        session.close();
+      }
+      // A lookup the hook fired without awaiting still counts: wait for it,
+      // so none is in flight when the dialog opens and `failed()` is final.
+      await session.settled();
+      // Unlike `inspectUpstream` (fail closed), a failed lookup does not void
+      // this hook's result: it was refused before any fetch or returned no
+      // body, so the hook could only catch it and show less. Only a throw
+      // from the hook or a malformed result is ignored. The 4-read cap and
+      // the plain-allow rule are still enforced in the session, before any
+      // fetch.
+      if (threw || r === undefined) {
+        // No text from the hook or a lookup: either may carry upstream content.
+        debugLog(
+          args.env,
+          "display-upstream-ignored",
+          { operationId: op.operationId, cause: threw ? "threw" : "malformed" },
+          { containsPii: false },
+        );
+      } else {
+        if (session.failed()) {
+          debugLog(args.env, "display-upstream-lookup-failed", { operationId: op.operationId }, { containsPii: false });
+        }
+        // Only `summary` and `items` are read: the decision and its labels
+        // never come from this hook. The inspectors' keys come first, in
+        // their order and with their values (renderers and the Display keep
+        // only the first facts, so a hook must never push one out); then the
+        // hook's keys the inspectors did not set. The hook's items are used
+        // only when the inspectors produced none.
+        if (r.summary !== undefined) {
+          const base = shownSummary ?? {};
+          const merged: Record<string, Primitive> = { ...base };
+          for (const [k, v] of Object.entries(r.summary)) {
+            if (!Object.hasOwn(base, k)) {
+              Object.defineProperty(merged, k, { value: v, enumerable: true, writable: true, configurable: true });
+            }
+          }
+          if (Object.keys(merged).length > 0) shownSummary = merged;
+        }
+        if ((items === undefined || items.length === 0) && r.items !== undefined && r.items.length > 0) {
+          items = [...r.items];
+        }
+      }
+      // The reads may have waited: a run stopped meanwhile opens no dialog.
+      if (runGuard?.stopped && !isRead(review)) {
+        auditRunStopped();
+        return runGuard.refusal();
+      }
+    }
+    const elicitArgs: RunElicitationArgs = {
       spec: args.spec,
       operationId: op.operationId,
       method: ctx.method,
@@ -1456,7 +1929,8 @@ export async function handleUpstreamRequest<P extends Record<string, unknown>>(
       ...(ctx.query !== undefined ? { query: ctx.query } : {}),
       ...(category ? { category } : {}),
       ...(reason ? { reason } : {}),
-      ...(inspectResult?.summary ? { inspectorSummary: inspectResult.summary } : {}),
+      ...(shownSummary ? { inspectorSummary: shownSummary } : {}),
+      ...(items !== undefined && items.length > 0 ? { items } : {}),
       ...(stagedEff ? { attachments: attachmentsLine(stagedEff.metas) } : {}),
       entry: review,
       ...(queryAudit.queryKeys ? { queryKeys: queryAudit.queryKeys } : {}),
@@ -1478,8 +1952,46 @@ export async function handleUpstreamRequest<P extends Record<string, unknown>>(
           ...(e.elicitFields ? { elicitFields: e.elicitFields } : {}),
           ts: new Date().toISOString(),
         }),
+    };
+    if (args.approvalGate !== undefined) {
+      // Out-of-band approval (Papers Please): the form dialog is never used.
+      const gated = await gateApproval(args, args.approvalGate, {
+        ctx,
+        nctx,
+        operationId: op.operationId,
+        review,
+        category,
+        reason,
+        queryAudit,
+        urlString,
+        sendEff,
+        elicitArgs,
+        runGuard,
+        shownReq,
+      });
+      if (gated.kind === "envelope") return gated.envelope;
+      st.armed = false; // granted: later failures (token mint, fetch) do not stop the run
+      st.reportGrant = gated.report;
+      approvedBody = gated.marshalled;
+      grantId = gated.grantId;
+    } else {
+      try {
+        await runElicitation(elicitArgs);
+        st.armed = false; // accepted: later failures (token mint, fetch) do not stop the run
+      } catch (err) {
+        // Any non-accept outcome stops the run (§1, read fail closed: a
+        // renderer that throws is not an accept either); the gated call itself
+        // still throws the same error (§5).
+        runGuard?.stop();
+        throw err;
+      }
+    }
+    // accepted or granted; fall through to upstream fetch. What the user
+    // approved is kept for the post-write check (`afterApprovedWrite`).
+    approvedShown = deepFreeze({
+      ...(shownSummary !== undefined ? { summary: { ...shownSummary } } : {}),
+      ...(items !== undefined && items.length > 0 ? { items: [...items] } : {}),
     });
-    // accepted; fall through to upstream fetch
   }
 
   const userId = args.oauth.userIdAccessor(args.props);
@@ -1533,7 +2045,7 @@ export async function handleUpstreamRequest<P extends Record<string, unknown>>(
   // Marshal the SAME effective payload resolved before inspection (or its
   // canonical form, see `sendEff`), so the bytes inspected and the bytes sent
   // are one and the same.
-  const { bodyToSend, contentType: outboundContentType } = marshalBody(nctx, sendEff);
+  const { bodyToSend, contentType: outboundContentType } = approvedBody ?? marshalBody(nctx, sendEff);
   if (outboundContentType) {
     setHeader("content-type", outboundContentType);
   }
@@ -1603,7 +2115,41 @@ export async function handleUpstreamRequest<P extends Record<string, unknown>>(
     },
     failed: auditFailed,
   };
+  // §4: what sandbox code sent in this run, recorded at dispatch in send
+  // order with status 0 (in flight, or the send threw: either way it may have
+  // changed state), then updated with the upstream status. Inspector lookups
+  // carry no run key, so they are never recorded.
+  const beginSent = (): ((status: number) => void) | undefined => {
+    // A redeemed grant's outcome follows this too (CR finding 4), whether or
+    // not this run has a guard.
+    st.dispatched = true;
+    return runGuard?.beginSent({ operationId: op.operationId, method: ctx.method });
+  };
+  /** What a provider transport is told about this send (plan §2.3): never
+   *  from the sandbox ctx. `signal` is the send's own (a file-sized
+   *  transfer's controller), else the run's deadline, when either is set. */
+  const sendMeta = (): TransportMeta => {
+    const signal = fetchOptions.signal ?? args.signal;
+    return {
+      operationId: op.operationId,
+      lookup: args.upstreamLookup === true,
+      ...(grantId !== undefined ? { grantId } : {}),
+      ...(signal ? { signal } : {}),
+    };
+  };
+  let answered: ((status: number) => void) | undefined;
+  /** The envelope `finishUpstream` built, before any post-write warning. */
+  let finished: unknown;
   try {
+    // A call that passed the early check can wait here (lookups, staged-ref
+    // reads, token mint, transfer gate) while another call's gate fails:
+    // check again before anything is sent. Inside the `try` so the gate and
+    // transfer controller are released. A call the user accepted in its own
+    // dialog is exempt.
+    if (decision !== "elicit" && runGuard?.stopped && !isRead(review)) {
+      auditRunStopped();
+      return runGuard.refusal();
+    }
     let upstreamRes: Response;
     let stagedAudit: StagedAudit = {};
     if (sendEff.kind === "composed") {
@@ -1621,6 +2167,7 @@ export async function handleUpstreamRequest<P extends Record<string, unknown>>(
         ...composedAudit,
         ts: new Date().toISOString(),
       });
+      answered = beginSent();
       const sent = await sendAssembled(
         urlString,
         fetchOptions,
@@ -1641,11 +2188,19 @@ export async function handleUpstreamRequest<P extends Record<string, unknown>>(
     } else if (transfer) {
       if (transfer.signal.aborted) throw transferFailure(transfer, undefined);
       fetchOptions.signal = transfer.signal;
-      upstreamRes = await fetch(urlString, fetchOptions);
+      answered = beginSent();
+      upstreamRes = await (args.upstreamTransport ? args.upstreamTransport.send(urlString, fetchOptions, sendMeta()) : fetch(urlString, fetchOptions));
     } else {
-      upstreamRes = await fetch(urlString, fetchOptions);
+      answered = beginSent();
+      upstreamRes = await (args.upstreamTransport ? args.upstreamTransport.send(urlString, fetchOptions, sendMeta()) : fetch(urlString, fetchOptions));
     }
-    return await finishUpstream(args, ctx, op, upstreamRes, { ...queryAudit, ...stagedAudit }, transfer, outcome);
+    answered?.(upstreamRes.status);
+    // The request was dispatched and answered: `executed`, whatever the
+    // status says (CR finding 4). The status itself goes on the record, so
+    // Papers Please can tell a 200 from a 500, and a refusal upstream is not
+    // recorded as "not executed" when the bytes did reach it.
+    st.reportGrant?.("executed", upstreamRes.status);
+    finished = await finishUpstream(args, ctx, op, upstreamRes, { ...queryAudit, ...stagedAudit }, transfer, outcome);
   } catch (err) {
     const failure = transfer ? transferFailure(transfer, err) : err;
     // Every allowed request that ends here without its final line gets one
@@ -1656,6 +2211,52 @@ export async function handleUpstreamRequest<P extends Record<string, unknown>>(
     transfer?.dispose();
     release?.();
   }
+
+  // Post-write check (`afterApprovedWrite`, plan xero-approve-and-pay §10):
+  // only after an approved write (`approvedShown` is set only once the
+  // request was accepted or granted) that the upstream answered 2xx, on a
+  // JSON or empty body, never on a staged download. It may only add
+  // `warnings`: every other envelope field is kept as is, and it never
+  // throws.
+  const hook = review.afterApprovedWrite;
+  const envelope = finished as { success?: unknown; status?: unknown } | null | undefined;
+  if (
+    hook === undefined ||
+    approvedShown === undefined ||
+    shownReq === undefined ||
+    (sendEff.kind !== "json" && sendEff.kind !== "none") ||
+    ctx.returnAs === "stage" ||
+    envelope === null ||
+    typeof envelope !== "object" ||
+    envelope.success !== true
+  ) {
+    return finished;
+  }
+  // Nothing below may throw: the write has happened (review N2).
+  let checked: Awaited<ReturnType<typeof runAfterApprovedWrite>>;
+  try {
+    checked = await runAfterApprovedWrite(args, handleUpstreamRequest, hook, deepFreeze(shownReq), approvedShown);
+  } catch {
+    checked = { warnings: [AFTER_WRITE_UNVERIFIED_WARNING], reason: "post-write-check-failed" };
+  }
+  if (checked === undefined) return finished;
+  try {
+    emitAudit(args, {
+      deployment: args.deploymentName,
+      method: ctx.method,
+      path: ctx.path,
+      operationId: op.operationId,
+      decision: "allow",
+      phase: "post-write",
+      reason: checked.reason,
+      ...(typeof envelope.status === "number" ? { upstreamStatus: envelope.status } : {}),
+      ...queryAudit,
+      ts: new Date().toISOString(),
+    });
+  } catch {
+    // A failing audit sink must not hide the warnings or fail the write.
+  }
+  return { ...(finished as Record<string, unknown>), warnings: checked.warnings };
 }
 
 /** Opaque-payload description for the approval dialog when no inspector
@@ -1675,6 +2276,448 @@ function describeOpaque(ctx: UpstreamCtx, eff: EffectiveBody): string | undefine
     }
     default:
       return undefined;
+  }
+}
+
+/** The inputs of the gate step, all computed by the handler before it. */
+interface GateContext {
+  ctx: UpstreamCtx;
+  /** The normalised ctx `marshalBody` reads. */
+  nctx: UpstreamCtx;
+  operationId: string;
+  review: SurfaceReviewEntry;
+  category: string | undefined;
+  reason: string | undefined;
+  queryAudit: Pick<AuditEntry, "queryKeys" | "queryKeyCount">;
+  /** The built outbound URL: its path is the path as sent. */
+  urlString: string;
+  /** The payload that is sent (after every inspector ran). */
+  sendEff: EffectiveBody;
+  /** What the form dialog would have rendered from; rendered here instead. */
+  elicitArgs: RunElicitationArgs;
+  runGuard: RunGuard | undefined;
+  /** The request inspectors saw (frozen here for `approval.release`). */
+  shownReq: InspectRequest | undefined;
+}
+
+type GateStep =
+  | { kind: "envelope"; envelope: ApprovalEnvelope }
+  | {
+      kind: "granted";
+      /** Reports the grant's outcome once (later calls are no-ops). */
+      report: (outcome: "executed" | "failed", upstreamStatus?: number) => void;
+      /** The body as digested; the handler sends exactly this. */
+      marshalled: ReturnType<typeof marshalBody>;
+      /** The redeemed once-grant (from the gate's `granted` outcome). */
+      grantId: string;
+    };
+
+/** A fresh `{ ref, version? }` from an `approval.release` answer, or
+ *  `undefined` for anything else (Card B adjudication D1): a plain object
+ *  (prototype `Object.prototype` or `null`), no key but `ref` and an optional
+ *  `version` (symbol keys count), `ref` passing `isReleaseRef` and `version`,
+ *  when the key is present, `isReleaseVersion`. Each field is read once. A
+ *  throwing getter propagates; the caller treats a throw as invalid. */
+function releaseRequestOf(r: unknown): ReleaseRequest | undefined {
+  if (typeof r !== "object" || r === null || Array.isArray(r)) return undefined;
+  const proto: unknown = Object.getPrototypeOf(r);
+  if (proto !== Object.prototype && proto !== null) return undefined;
+  const keys = Reflect.ownKeys(r);
+  if (keys.some((k) => k !== "ref" && k !== "version")) return undefined;
+  const { ref, version } = r as { ref?: unknown; version?: unknown };
+  if (typeof ref !== "string" || !isReleaseRef(ref)) return undefined;
+  if (!keys.includes("version")) return { ref };
+  if (typeof version !== "string" || !isReleaseVersion(version)) return undefined;
+  return { ref, version };
+}
+
+function approvalEnvelope(
+  code: ApprovalErrorCode,
+  message: string,
+  approval?: Record<string, string | number>,
+): ApprovalEnvelope {
+  return {
+    success: false,
+    status: 0,
+    result: null,
+    errors: [{ code, message }],
+    ...(approval !== undefined ? { approval } : {}),
+  };
+}
+
+/**
+ * The approval gate inside the `elicit` branch (plan Behaviour 2-5, 11,
+ * 13-15). Renders the dialog the form path would have shown, builds the
+ * contract `Display`, the action, the target and the `requestDigest` over
+ * the body marshalled here (the handler sends exactly that marshalling),
+ * then asks the gate. Granted: the caller falls through to the send.
+ * Otherwise the run is stopped and the call resolves to a fixed envelope.
+ * Every failure (a renderer, extractor or digest that throws, a missing
+ * provider name, any gate error) stops the run and throws the fixed
+ * unavailable `ToolError`; no error text reaches the model or the audit.
+ */
+async function gateApproval<P extends Record<string, unknown>>(
+  args: HandleArgs<P>,
+  gate: ApprovalGate,
+  g: GateContext,
+): Promise<GateStep> {
+  const { ctx, operationId, runGuard } = g;
+  const line = (approval: AuditApproval, why?: string): void => {
+    const r = why ?? g.reason;
+    emitAudit(args, {
+      deployment: args.deploymentName,
+      method: ctx.method,
+      path: ctx.path,
+      operationId,
+      decision: "elicit",
+      ...(g.category ? { category: g.category } : {}),
+      ...(r ? { reason: r } : {}),
+      ...g.queryAudit,
+      approval,
+      ts: new Date().toISOString(),
+    });
+  };
+  const deny = (why?: string): never => {
+    runGuard?.stop();
+    line({ state: "unavailable" }, why);
+    throw new ToolError(unavailableMessage(operationId));
+  };
+
+  // Log-only (integration design §6.3): no decision reads the modes.
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    elicitationModes(args.server as any, args.requestMeta, args.env);
+  } catch {
+    // a debug line only
+  }
+
+  const providerName = args.providerName;
+  if (typeof providerName !== "string" || providerName === "") return deny("approval-config-invalid");
+
+  // A secret release (browser provider plan §2.3; Card B adjudication D1):
+  // the hook reads the frozen request and its answer is checked here, before
+  // `gate.require`, so a malformed one never reaches an RPC. The gate's own
+  // check is only a backstop.
+  let release: ReleaseRequest | undefined;
+  let releaseInvalid = false;
+  try {
+    const hook: unknown = g.review.approval?.release;
+    if (hook !== undefined) {
+      if (typeof hook !== "function" || g.shownReq === undefined) releaseInvalid = true;
+      else {
+        release = releaseRequestOf((hook as (req: InspectRequest) => unknown)(deepFreeze(g.shownReq)));
+        releaseInvalid = release === undefined;
+      }
+    }
+  } catch {
+    // The hook's text is never read.
+    releaseInvalid = true;
+  }
+  if (releaseInvalid) return deny("approval-request-invalid");
+
+  let request: {
+    display: ReturnType<typeof toContractDisplay>;
+    action: string;
+    target: ReturnType<typeof targetFor>;
+    requestDigest: string;
+    marshalled: ReturnType<typeof marshalBody>;
+  };
+  try {
+    const e = g.elicitArgs;
+    const dialog = renderApprovalDialog(e);
+    const pathAsSent = new URL(g.urlString).pathname;
+    // The display shows the path as sent (the bytes that execute), not the
+    // path as written; `toContractDisplay` sanitises and bounds every part.
+    const display = toContractDisplay({
+      operationId,
+      headline: dialog.rendered.headline,
+      ...(e.opaquePayload !== undefined ? { opaqueBody: e.opaquePayload } : {}),
+      method: ctx.method,
+      path: pathAsSent,
+      ...(e.query !== undefined ? { query: e.query } : {}),
+      facts: dialog.rendered.facts,
+      ...(e.items !== undefined ? { items: e.items } : {}),
+      ...(e.attachments !== undefined ? { attachments: e.attachments } : {}),
+    });
+    const target = targetFor(g.review, e.pathParams, pathAsSent);
+    const action = actionFor(g.review, specSummaryOf(args.spec, operationId), operationId, target);
+    // Marshalled once: these bytes are digested here and sent after a grant.
+    const marshalled = marshalBody(g.nctx, g.sendEff);
+    const requestDigest = await requestDigestHex(
+      approvalDigestFields({
+        deployment: args.deploymentName,
+        operationId,
+        method: ctx.method,
+        path: pathAsSent,
+        query: ctx.query,
+        sendEff: g.sendEff,
+        marshalled,
+        handleDigests: await stagedHandleDigests(g.sendEff),
+      }),
+    );
+    request = { display, action, target, requestDigest, marshalled };
+  } catch {
+    return deny("approval-request-invalid");
+  }
+
+  let outcome: GateOutcome;
+  try {
+    outcome = await gate.require({
+      capability: `${providerName}:${operationId}`,
+      ...(g.category ? { category: g.category } : {}),
+      ...(g.review.approval !== undefined ? { approval: g.review.approval } : {}),
+      target: request.target,
+      display: request.display,
+      action: request.action,
+      requestDigest: request.requestDigest,
+      // Always passed: an absent slot makes the gate deny (fail closed).
+      takeSlot: args.approvalSlot,
+      ...(release !== undefined ? { release } : {}),
+    });
+  } catch (err) {
+    return deny(err instanceof ApprovalUnavailable ? err.reason : undefined);
+  }
+
+  /** The session's memory (best effort; never decides anything). */
+  const recall = (requestDigest: string): { approvalId: string; displayDigest: string } | undefined => {
+    try {
+      const m = args.recallApproval?.(requestDigest);
+      return m !== undefined && typeof m.approvalId === "string" && typeof m.displayDigest === "string"
+        ? { approvalId: m.approvalId, displayDigest: m.displayDigest }
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const refOf = async (approvalId: string): Promise<string | undefined> => {
+    try {
+      return await approvalRef(approvalId);
+    } catch {
+      return undefined;
+    }
+  };
+
+  if (outcome.kind === "granted") {
+    const known = recall(outcome.requestDigest);
+    const ref = known !== undefined && known.displayDigest === outcome.displayDigest ? await refOf(known.approvalId) : undefined;
+    line({ state: "granted", ...(ref !== undefined ? { ref } : {}) });
+    const grantId = outcome.grantId;
+    let reported = false;
+    const report = (o: "executed" | "failed", upstreamStatus?: number): void => {
+      if (reported) return;
+      reported = true;
+      const p = Promise.resolve()
+        .then(() => gate.reportOutcome({ grantId, outcome: o, ...(upstreamStatus !== undefined ? { upstreamStatus } : {}) }))
+        .catch(() => {});
+      args.audit.waitUntil?.(p);
+    };
+    return { kind: "granted", report, marshalled: request.marshalled, grantId };
+  }
+
+  // Not granted: nothing is sent, and the run stops (plan Behaviour 14).
+  runGuard?.stop();
+  if (outcome.kind === "one-per-run") {
+    // A call that may never create an approval (the staging inner request)
+    // gets no slot by construction, so "one per run" would be a lie: say that
+    // the request has to go through `codemode.request` first (CR finding 2).
+    if (args.mayCreateApproval === false) {
+      line({ state: "needs-request" }, "approval-needs-request");
+      return {
+        kind: "envelope",
+        envelope: approvalEnvelope("approval_needs_request", APPROVAL_NEEDS_REQUEST_MESSAGE),
+      };
+    }
+    line({ state: "one-per-run" });
+    return { kind: "envelope", envelope: approvalEnvelope("approval_one_per_run", APPROVAL_ONE_PER_RUN_MESSAGE) };
+  }
+  if (outcome.kind !== "result") return deny();
+  const r: RequestResult = outcome.result;
+  const refused = (code: keyof typeof APPROVAL_REFUSAL_MESSAGES, approval: Record<string, string | number>): GateStep => {
+    line({ state: "refused" }, code);
+    return { kind: "envelope", envelope: approvalEnvelope(code, APPROVAL_REFUSAL_MESSAGES[code], approval) };
+  };
+  switch (r.status) {
+    case "pending": {
+      const prior = recall(outcome.requestDigest);
+      const displayChanged = prior !== undefined && prior.displayDigest !== outcome.displayDigest;
+      try {
+        args.onApprovalCreated?.(r.approvalId, r.action, outcome.requestDigest, outcome.displayDigest);
+      } catch {
+        // session memory is best effort
+      }
+      const ref = await refOf(r.approvalId);
+      line(
+        { state: "pending", ...(ref !== undefined ? { ref } : {}), tier: r.tier, channel: "push", notified: r.notified },
+        displayChanged ? "grant-display-changed" : undefined,
+      );
+      const message =
+        r.notified === 0 ? `${APPROVAL_PENDING_MESSAGE} ${APPROVAL_NOT_NOTIFIED_SENTENCE}` : APPROVAL_PENDING_MESSAGE;
+      return {
+        kind: "envelope",
+        envelope: approvalEnvelope("approval_pending", message, {
+          status: "pending",
+          approvalId: r.approvalId,
+          action: r.action,
+          url: r.url,
+          expiresAt: r.expiresAt,
+          tier: r.tier,
+        }),
+      };
+    }
+    case "link_required":
+      return refused("approval_link_required", {
+        status: "link_required",
+        linkUrl: r.linkUrl,
+        userCode: r.userCode,
+        expiresAt: r.expiresAt,
+      });
+    case "not_enrolled":
+      return refused("approval_not_enrolled", { status: "not_enrolled", enrolUrl: r.enrolUrl });
+    case "cooling_down":
+      return refused("approval_cooling_down", { status: "cooling_down", retryAfterSeconds: r.retryAfterSeconds });
+    case "rate_limited":
+      return refused("approval_rate_limited", { status: "rate_limited", retryAfterSeconds: r.retryAfterSeconds });
+    case "session_locked":
+      return refused("approval_session_locked", { status: "session_locked", retryAfterSeconds: r.retryAfterSeconds });
+    default:
+      return deny();
+  }
+}
+
+/** The default `Content-Type` of an inline multipart part, as
+ *  `buildMultipartBody` and `compileStagedMultipart` send it. */
+function partContentType(p: MultipartPart): string {
+  return p.contentType ?? (p.bodyBase64 !== undefined ? "application/octet-stream" : "text/plain");
+}
+
+function inlineDigestPart(p: MultipartPart): DigestMultipartPart {
+  return {
+    name: p.name,
+    ...(p.filename !== undefined ? { filename: p.filename } : {}),
+    contentType: partContentType(p),
+    ...(typeof p.value === "string" ? { value: p.value } : {}),
+    ...(typeof p.bodyBase64 === "string" ? { bodyBase64: p.bodyBase64 } : {}),
+  };
+}
+
+/** Full lower-case hex SHA-256 of each staged `file_handle` the body
+ *  attaches. Binds a staged file into the digest by identity with 256 bits
+ *  (the audit `fileRef` is only its first 48 bits, so two handles could
+ *  share one). Goes into the digest input only: never logged, audited or
+ *  returned. */
+async function stagedHandleDigests(eff: EffectiveBody): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (eff.kind !== "composed") return out;
+  const handles = eff.multipartParts !== undefined
+    ? eff.multipartParts.flatMap((p) => (p.staged !== undefined ? [p.staged.file_handle] : []))
+    : eff.segments.flatMap((s) => (s.kind === "staged" ? [s.ref.file_handle] : []));
+  for (const h of handles) {
+    if (typeof h !== "string" || out.has(h)) continue;
+    out.set(h, await sha256Hex(new TextEncoder().encode(h)));
+  }
+  return out;
+}
+
+/**
+ * The `requestDigest` fields of the request that is sent (plan Behaviour 5;
+ * the encoding is `approval/digest.ts`'s). Used for nothing else. `json` and
+ * `raw` bodies are the marshalled bytes themselves (what goes on the wire);
+ * an inline or staged multipart body is described part by part, because its
+ * boundary is random per send (the digest's content type is then the
+ * boundary-free `multipart/form-data`); a composed body is its text segments
+ * plus each staged file's identity, length, content type and encoding (a
+ * claimed staging row is written once, plan decision 4). The identity put in
+ * the digest's `fileRef` field is the full SHA-256 of the file handle
+ * (`handleDigests`), not the 48-bit audit `fileRef`. Throws on any
+ * inconsistency, including a handle without a digest (the caller denies).
+ * Exported for tests only.
+ */
+export function approvalDigestFields(f: {
+  deployment: string;
+  operationId: string;
+  method: string;
+  path: string;
+  query: UpstreamCtx["query"];
+  sendEff: EffectiveBody;
+  marshalled: ReturnType<typeof marshalBody>;
+  /** `file_handle` → full hex SHA-256 (`stagedHandleDigests`). */
+  handleDigests: ReadonlyMap<string, string>;
+}): RequestDigestFields {
+  const identity = (ref: StagedRef): string => {
+    const d = f.handleDigests.get(ref.file_handle);
+    if (d === undefined || !DIGEST_HEX_RE.test(d)) throw new Error("approval digest: staged file without identity");
+    return d;
+  };
+  const base = {
+    deployment: f.deployment,
+    operationId: f.operationId,
+    method: f.method,
+    path: f.path,
+    query: f.query ?? {},
+  };
+  const ct = f.marshalled.contentType;
+  const withBody = (body: DigestBody, contentType: string | undefined): RequestDigestFields => ({
+    ...base,
+    ...(contentType !== undefined ? { contentType } : {}),
+    body,
+  });
+  const eff = f.sendEff;
+  switch (eff.kind) {
+    case "none":
+      return withBody({ kind: "none" }, ct);
+    case "json": {
+      const text = f.marshalled.bodyToSend;
+      if (typeof text !== "string") throw new Error("approval digest: json body not marshalled");
+      return withBody({ kind: "json", text }, ct);
+    }
+    case "raw": {
+      const bytes = f.marshalled.bodyToSend;
+      if (!(bytes instanceof Uint8Array)) throw new Error("approval digest: raw body not marshalled");
+      return withBody({ kind: "raw", bytes }, ct);
+    }
+    case "multipart":
+      return withBody({ kind: "multipart", parts: eff.parts.map(inlineDigestPart) }, undefined);
+    case "composed": {
+      if (eff.multipartParts !== undefined) {
+        let k = 0;
+        const parts = eff.multipartParts.map((p): DigestStagedMultipartPart => {
+          if (p.staged === undefined) return inlineDigestPart(p);
+          const meta = eff.metas[k++];
+          if (meta === undefined) throw new Error("approval digest: staged part without metadata");
+          const d = stagedPartDefaults(p, meta);
+          return {
+            name: p.name,
+            ...(d.filename !== null ? { filename: d.filename } : {}),
+            contentType: d.contentType,
+            ...(typeof p.value === "string" ? { value: p.value } : {}),
+            ...(typeof p.bodyBase64 === "string" ? { bodyBase64: p.bodyBase64 } : {}),
+            file: {
+              fileRef: identity(p.staged),
+              byteLength: meta.byteLength,
+              contentType: meta.contentType,
+              encoding: "identity",
+            },
+          };
+        });
+        if (k !== eff.metas.length) throw new Error("approval digest: metadata without a staged part");
+        return withBody({ kind: "staged-multipart", parts }, undefined);
+      }
+      let k = 0;
+      const segments = eff.segments.map((seg) => {
+        if (seg.kind === "text") return { kind: "text" as const, bytes: seg.bytes };
+        const meta = eff.metas[k++];
+        if (meta === undefined) throw new Error("approval digest: staged segment without metadata");
+        return {
+          kind: "file" as const,
+          fileRef: identity(seg.ref),
+          byteLength: meta.byteLength,
+          contentType: meta.contentType,
+          encoding: seg.encoding,
+        };
+      });
+      if (k !== eff.metas.length) throw new Error("approval digest: metadata without a staged segment");
+      return withBody({ kind: "composed", segments }, eff.contentType);
+    }
   }
 }
 

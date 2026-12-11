@@ -49,14 +49,42 @@ export interface AuditEntry {
   ts: string;
   /** True length of `path` (code points) when the sink cut it (B-2). */
   pathLength?: number;
-  /** "dispatch": written before a host-assembled body goes out (E-4). Absent on outcome lines. */
-  phase?: "dispatch";
+  /** "dispatch": written before a host-assembled body goes out (E-4). "post-write": an approved write's post-write check (`afterApprovedWrite`) returned warnings; written after the outcome line. Absent on outcome lines. */
+  phase?: "dispatch" | "post-write";
   /** "failed": the request was allowed but its dispatch/response handling threw; `reason` says why. */
   outcome?: "failed";
   /** Staging events (E-1): never a handle or token; `fileRef` is a digest of the handle. */
   staging?: StagingAudit;
   /** `fileRef`s of the staged files a host-assembled send attached. */
   stagedRefs?: string[];
+  /** Approval state of the request (run-guard plan §8). Papers Please
+   *  phase 2 adds further states. */
+  approval?: AuditApproval;
+}
+
+/** Approval states an audit line can carry (run-guard plan §8; Papers
+ *  Please phase 2, plan Behaviour 15). `pending`/`refused`/`one-per-run`/
+ *  `needs-request`/`unavailable`: the gate did not grant; `granted`: a
+ *  once-grant was redeemed and the request goes upstream. `needs-request`
+ *  is a call that may redeem a grant but never create an approval (the
+ *  staging inner request): it was not sent and no approval was asked for. */
+export type AuditApprovalState =
+  | "run-stopped"
+  | "pending"
+  | "granted"
+  | "refused"
+  | "one-per-run"
+  | "needs-request"
+  | "unavailable";
+export interface AuditApproval {
+  state: AuditApprovalState;
+  /** `approvalRef(approvalId)` from the contract: 12 hex, joins the
+   *  approvals Worker's log line. Never the approval id itself. */
+  ref?: string;
+  tier?: 1 | 2 | 3;
+  channel?: "push";
+  /** Devices Papers Please notified (`pending` only); 0 = none. */
+  notified?: number;
 }
 
 export type StagingEvent = "register" | "upload" | "store" | "read" | "attach" | "download";

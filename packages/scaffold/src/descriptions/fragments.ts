@@ -209,17 +209,93 @@ export function buildSearchStrategyBlock(annotatedSpec: unknown): string {
 // provider happens to hand-write it into its executeHint — and the load-bearing
 // half is what ABSENCE means: an unmarked operation is plainly available, which
 // is why the large majority of operations carry no marker and cost nothing.
-export const ACCESS_CONVENTION_BLOCK =
-  `## Operation availability — the \`${SURFACE_REVIEW_MARKER}\` line\n\n` +
-  "Not every operation in this spec is callable. Each one that is restricted says so in its " +
-  `own \`description\`, after an \`${SURFACE_REVIEW_MARKER}\` line: whether it is denied outright, ` +
-  "needs interactive approval (which most clients, Claude.ai included, cannot give — the call " +
-  "then just fails), or is allowed but inspected at call time, along with what that inspection " +
-  `requires of your request. Where an operation also has a \`summary\`, a short ` +
-  "`[ACCESS: …]` tag is appended there too, pointing at the same detail.\n\n" +
-  `An operation with NO \`${SURFACE_REVIEW_MARKER}\` line is plainly available — most are. Read the ` +
-  "line before planning a call, and prefer reporting an operation as unavailable over calling " +
-  "it and hoping.\n\n";
+export function buildAccessConventionBlock(approvalsEnabled: boolean): string {
+  // Without the APPROVALS binding these two clauses are today's text, byte
+  // for byte (the Card 1 parity goldens pin it). With it, approval is no
+  // longer impossible on form-less clients: it arrives out of band, and a
+  // pending approval stops the rest of the run just as a decline does.
+  const approvalClause = approvalsEnabled
+    ? "needs the user's approval (which may arrive out of band: the call returns `approval_pending`; " +
+      'see docs "approvals"), '
+    : "needs interactive approval (which most clients, Claude.ai included, cannot give — the call " +
+      "then just fails), ";
+  const stopClause = approvalsEnabled
+    ? "Once a request in a run comes back as `approval_pending`, is declined or cannot be approved, "
+    : "Once an approval in a run is declined or cannot be given, ";
+  return (
+    `## Operation availability — the \`${SURFACE_REVIEW_MARKER}\` line\n\n` +
+    "Not every operation in this spec is callable. Each one that is restricted says so in its " +
+    `own \`description\`, after an \`${SURFACE_REVIEW_MARKER}\` line: whether it is denied outright, ` +
+    approvalClause +
+    "or is allowed but inspected at call time, along with what that inspection " +
+    `requires of your request. Where an operation also has a \`summary\`, a short ` +
+    "`[ACCESS: …]` tag is appended there too, pointing at the same detail.\n\n" +
+    `An operation with NO \`${SURFACE_REVIEW_MARKER}\` line is plainly available — most are. Read the ` +
+    "line before planning a call, and prefer reporting an operation as unavailable over calling " +
+    "it and hoping.\n\n" +
+    "Put each operation that needs approval in its own `execute` call. " +
+    stopClause +
+    "later requests in that run are not sent: they resolve, without " +
+    "throwing, to `success: false` with error code `approval_run_stopped`. Only requests this " +
+    "server classifies as reads are still sent, and many GET requests are not, so you cannot tell " +
+    "in advance which will go through. Each refusal counts toward the run's refused-call limit; " +
+    "past it every request fails, reads included, so stop making calls in that code. The envelope's `sentEarlier` lists what this run already sent " +
+    "(operationId, method, status); those requests may have changed state, so check the current " +
+    "state before repeating any of them.\n\n"
+  );
+}
+
+export const ACCESS_CONVENTION_BLOCK = buildAccessConventionBlock(false);
+
+// The `approvals` docs section (Papers Please phase 2; integration design
+// §4.6, §4.9). Present ONLY when the deployment has the APPROVALS binding —
+// without it nothing in the docs mentions out-of-band approval. The status
+// meanings mirror the fixed `next` texts of the `await_approval` tool, and
+// the codes mirror the request handler's envelope; neither is interpolated
+// from anything at run time.
+export const APPROVALS_BLOCK =
+  "## Approvals — `approval_pending` and `await_approval`\n\n" +
+  `Operations whose \`${SURFACE_REVIEW_MARKER}\` line says they need the user's approval are approved out of ` +
+  "band on this server: the user approves on their own device, not in this conversation. The first time " +
+  "you send such a request it is NOT sent upstream; `codemode.request()` resolves (it does not throw) to:\n\n" +
+  "  { success: false, status: 0, result: null,\n" +
+  '    errors: [{ code: "approval_pending", message: "…" }],\n' +
+  '    approval: { status: "pending", approvalId, action, url, expiresAt, tier } }\n\n' +
+  "`status: 0` means no upstream request was made. Then:\n\n" +
+  "1. Tell the user what is waiting: repeat `approval.action` to them word for word (it is the sentence " +
+  "they see on their device), and give them `approval.url` if they want to open the approval page.\n" +
+  "2. Call the `await_approval` tool with `{ approvalId }` (optional `waitSeconds`, 1–25, default 20). It " +
+  "waits for the decision and returns `{ status, approvalId, action?, expiresAt?, retryAfterSeconds?, next }`. " +
+  "Follow `next`:\n" +
+  "   - `pending`: still waiting; call `await_approval` again, or tell the user the request is waiting for their approval.\n" +
+  "   - `approved`: send exactly the same request again.\n" +
+  "   - `denied`: the user declined; do not request it again in this session, and tell the user what you were trying to do.\n" +
+  "   - `expired`: ask the user before sending the request again.\n" +
+  "   - `failed`: the approval could not be completed; tell the user, do not retry automatically.\n" +
+  "   - `cancelled`: do not send the request again unless the user asks.\n" +
+  "   - `not_found`: there is no such approval in this session.\n" +
+  "3. Replay, not resume: after `approved`, send exactly the same request again (same method, path, query " +
+  "and body) in a new `execute` call. The approval covers that exact request, once. Any change, even one " +
+  "byte of the body, or a change upstream in what the request would act on, asks for a new approval instead. " +
+  "So build a body that needs approval so that it is byte-identical when you re-send it: never put a random " +
+  "or time-based value (`Math.random()`, `Date.now()`, a fresh MIME boundary, a nonce, a timestamp) in it.\n\n" +
+  "One approval per run: an `execute` run can create one approval (the default; set per deployment). " +
+  "Further requests in that run that need approval are not sent: they resolve to `approval_run_stopped` " +
+  "(see below), or, when sent together (for example with `Promise.all`), to `approval_one_per_run`, with " +
+  "no `approval` object. A loop over twenty deletes raises one approval, not twenty.\n\n" +
+  "Other outcomes use the same envelope, with these codes:\n" +
+  "  - `approval_link_required`: the user must first link this account; give them `approval.linkUrl` and `approval.userCode`.\n" +
+  "  - `approval_not_enrolled`: the user has no approval device set up; give them `approval.enrolUrl`.\n" +
+  "  - `approval_cooling_down`, `approval_rate_limited`, `approval_session_locked`: too many requests or " +
+  "recent declines; `approval.retryAfterSeconds` says how long to wait. Tell the user; do not retry in a loop.\n\n" +
+  "An `approval_pending` result does not count toward the run's refused-call limit; " +
+  "`approval_one_per_run` and the other `approval_*` codes do.\n\n" +
+  "Gates in the middle of a run: requests sent earlier in the same run have already happened and are not " +
+  "rolled back. Put each operation that needs approval in its own `execute` call. After a request comes " +
+  "back as `approval_pending` (or any outcome other than sent), later requests in that run that are not " +
+  "reads resolve to `approval_run_stopped`, with `sentEarlier` listing what the run already sent. After " +
+  "approval, re-send only the request that needed it; never re-run the whole script, and check the current " +
+  "state before repeating anything listed in `sentEarlier`.\n\n";
 
 // Provider-agnostic Step-3 fallback for the staging upload workflow. Consumed
 // by BOTH the `register_file_handle` tool description (staging/register-tool.ts,

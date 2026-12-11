@@ -643,3 +643,41 @@ describe("stageFromUpstreamJson — owner and audit (E-1)", () => {
     expect([...d1.rows.values()][0]!.owner).toBe("user-A");
   });
 });
+
+// xero-approve-and-pay plan §10 (review S1): an approved write redeemed
+// through this capability may come back with post-write `warnings` on the
+// handler's envelope. They must reach the sandbox on every answer that
+// follows the upstream request, success or not.
+describe("post-write warnings are passed on", () => {
+  const W = ["WARNING: the record read after the write differs from the one approved"];
+  const cases: Array<[string, UpstreamRequestResult, PutFileResult | undefined, boolean]> = [
+    ["stored", { success: true, status: 200, result: { data: "SGVsbG8", mimeType: "text/plain" }, warnings: W }, undefined, true],
+    ["field missing", { success: true, status: 200, result: { Invoices: [] }, warnings: W }, undefined, false],
+    ["result not an object", { success: true, status: 200, result: "text", warnings: W }, undefined, false],
+    ["store refused", { success: true, status: 200, result: { data: "SGVsbG8" }, warnings: W }, { ok: false, status: 413, message: "too big" }, false],
+  ];
+  for (const [what, upstreamResult, putFileResult, ok] of cases) {
+    it(`${what}: the answer carries the warnings`, async () => {
+      const { cap } = makeDeps({ upstreamResult, ...(putFileResult ? { putFileResult } : {}) });
+      const out = await cap(BASE_REQ, "data");
+      expect(out.ok).toBe(ok);
+      expect((out as { warnings?: unknown }).warnings).toEqual(W);
+    });
+  }
+
+  it("no warnings on the envelope: no `warnings` key", async () => {
+    const { cap } = makeDeps({ upstreamResult: { success: true, status: 200, result: { data: "SGVsbG8" } } });
+    expect(await cap(BASE_REQ, "data")).not.toHaveProperty("warnings");
+  });
+
+  it("only strings are passed on; anything else is dropped", async () => {
+    const { cap } = makeDeps({
+      upstreamResult: { success: true, status: 200, result: { x: 1 }, warnings: [W[0], 7, null] as unknown as string[] },
+    });
+    expect((await cap(BASE_REQ, "data")) as { warnings?: unknown }).toMatchObject({ warnings: W });
+    const { cap: cap2 } = makeDeps({
+      upstreamResult: { success: true, status: 200, result: { x: 1 }, warnings: "WARNING" as unknown as string[] },
+    });
+    expect(await cap2(BASE_REQ, "data")).not.toHaveProperty("warnings");
+  });
+});

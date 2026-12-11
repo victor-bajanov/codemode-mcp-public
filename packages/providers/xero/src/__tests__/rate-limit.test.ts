@@ -103,5 +103,7 @@ describe("xeroProvider wiring", () => {
   it("exposes readXeroRateLimit as the provider's readRateLimit hook", async () => {
     const { xeroProvider } = await import("../index");
     expect(xeroProvider.readRateLimit).toBe(readXeroRateLimit);
-  });
+    // Cold import of the provider (spec + surface review): ~3.3 s alone,
+    // over vitest's 5 s default under full `pnpm test` load.
+  }, 30_000);
 });

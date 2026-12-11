@@ -62,6 +62,7 @@ const SECTION_ANCHORS: Record<DocSection, string> = {
   downloads: "Download-specific guidance goes here.",
   "search-strategy": "interface OpenApiSpec {",
   access: "ACCESS: ",
+  approvals: "await_approval",
   "body-modes": "is rejected by the host with an error, so use the explicit binary modes",
   "rate-limit": "rateLimit",
   provider: "FLOW: do A then B.",
@@ -69,16 +70,38 @@ const SECTION_ANCHORS: Record<DocSection, string> = {
 
 describe("buildProviderDocs", () => {
   it("returns every applicable section, non-empty, for a fully-configured staging provider", () => {
-    const { sections } = buildProviderDocs(stagingProvider, true, annotatedSpec);
+    // `approvalsEnabled` on: the `approvals` section exists only with the
+    // APPROVALS binding.
+    const { sections } = buildProviderDocs(stagingProvider, true, annotatedSpec, true);
     for (const section of DOC_SECTIONS) {
       expect(sections[section], `section "${section}" should be present`).toBeTruthy();
       expect(sections[section]!.length, `section "${section}" should be non-empty`).toBeGreaterThan(0);
     }
   });
 
-  it("each present section contains its distinctive anchor content, not a placeholder", () => {
+  it("without the APPROVALS binding flag, returns every section except `approvals`", () => {
     const { sections } = buildProviderDocs(stagingProvider, true, annotatedSpec);
     for (const section of DOC_SECTIONS) {
+      if (section === "approvals") {
+        expect(sections[section], "approvals needs the binding").toBeUndefined();
+        continue;
+      }
+      expect(sections[section], `section "${section}" should be present`).toBeTruthy();
+      expect(sections[section]!.length, `section "${section}" should be non-empty`).toBeGreaterThan(0);
+    }
+  });
+
+  it("each present section contains its distinctive anchor content, not a placeholder", () => {
+    const { sections } = buildProviderDocs(stagingProvider, true, annotatedSpec, true);
+    for (const section of DOC_SECTIONS) {
+      expect(sections[section], `section "${section}" missing`).toContain(SECTION_ANCHORS[section]);
+    }
+  });
+
+  it("without the APPROVALS binding flag, each other section still carries its anchor content", () => {
+    const { sections } = buildProviderDocs(stagingProvider, true, annotatedSpec);
+    for (const section of DOC_SECTIONS) {
+      if (section === "approvals") continue;
       expect(sections[section], `section "${section}" missing`).toContain(SECTION_ANCHORS[section]);
     }
   });
@@ -334,5 +357,22 @@ describe("buildProviderDocs — security fixes wave 4", () => {
     expect(after).toMatch(/re-stage/i);
     // In-MCP reuse by the same user is unchanged.
     expect(after).toContain("same file_handle and token");
+  });
+});
+
+describe("buildProviderDocs — run guard", () => {
+  it("the access section tells the model how a stopped run behaves after a declined approval", () => {
+    const { sections } = buildProviderDocs(makeProvider(), false, annotatedSpec);
+    const access = sections.access!;
+    expect(access).toMatch(/own `execute` call/);
+    expect(access).toContain("approval_run_stopped");
+    expect(access).toMatch(/only requests this server classifies as reads are still sent/i);
+    expect(access).toMatch(/many GET requests are not/i);
+    expect(access).not.toMatch(/Reads still work/);
+    expect(access).toMatch(/refused-call limit/);
+    expect(access).toMatch(/every request fails, reads included/i);
+    expect(access).toMatch(/stop making calls/i);
+    expect(access).toContain("sentEarlier");
+    expect(access).toMatch(/check the current state/i);
   });
 });

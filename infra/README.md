@@ -27,6 +27,8 @@ The script either creates a `codemode-mcp-deploy` token or updates the existing 
 
 Set `CF_TRIAL_ZONE_ID` to a zone id (32 hex chars) to add a second, zone-scoped policy on that zone (Workers Routes and DNS, read and write), which a Worker served on a custom domain in that zone needs. Unset, the token has no zone permissions. The script PUTs the token's full policy set on every run, so **every re-run must pass `CF_TRIAL_ZONE_ID` again**: a run without it drops the zone grant, and the next deploy of the custom-domain Worker fails to attach its domain.
 
+Set `CF_ROUTE_ZONE_IDS` to one or more zone ids (space-separated) to grant Workers Routes read and write, and nothing else, on each: a Worker that `wrangler deploy` attaches to a zone route (for example papers-please's `vault-dev` release route) needs it. When the token already exists, the script reads its current policies first and **refuses an update that would drop a zone the token grants today**, naming the zones to pass again; set `CF_ALLOW_DROP_ZONES=1` to drop them on purpose. Tests: `bash tests/infra/create-api-token.test.sh` (stubbed `curl`, no network).
+
 The deploy token has no user-scoped permissions; instead `infra/.env` sets `CLOUDFLARE_ACCOUNT_ID`, which makes wrangler skip its `/memberships` preflight and go straight to the account-scoped endpoints.
 
 ## Setup
@@ -50,7 +52,7 @@ After `apply`, tofu prints:
 
 - `cloudflare_workers_kv_namespace.oauth` — the `OAUTH_KV` namespace.
 - `cloudflare_zero_trust_access_application.authorize` — self-hosted Access app on `/authorize`, path-restricted (does **not** cover `/mcp`, `/token`, `/callback`). The app matches on host and path, not method, so it gates both `GET /authorize` (the consent page) and `POST /authorize` (the operator's approval, which posts back to the same path); no extra Access rule is needed for the consent flow.
-- `cloudflare_zero_trust_access_policy.allow_operator` — single allow policy per Access app. Its email list is `var.allowed_emails` (the operator baseline, applied to **every** worker) plus `var.extra_allowed_emails[<worker_name>]` (that worker only). Grant a tester one deployment via the latter: anything added to `allowed_emails` reaches all six workers, so they could run an OAuth flow against any of them. Both are set in `.env`, keyed by `worker_name` — not the module label, which differs for the `-dev` deployments.
+- `cloudflare_zero_trust_access_policy.allow_operator` — single allow policy per Access app. Its email list is `var.allowed_emails` (the operator baseline, applied to **every** worker) plus `var.extra_allowed_emails[<worker_name>]` (that worker only). Grant a tester one deployment via the latter: anything added to `allowed_emails` reaches all nine workers, so they could run an OAuth flow against any of them. Both are set in `.env`, keyed by `worker_name` — not the module label, which differs for the `-dev` deployments.
 - `cloudflare_zero_trust_access_application.authorize_custom_domain` (+ its policy) — the same pair again for a Worker's custom domain, created only when the module is passed a non-empty `custom_domain`. **An Access application matches on host+path**, so a Worker serving both `<name>.workers.dev` and a custom domain needs one app per hostname; without the second app the custom-domain `/authorize` is completely ungated. Any deployment that adds a `custom_domain` route to its `wrangler.jsonc` must set `custom_domain` on its module block here in the same change.
 
 ## What this does NOT manage
@@ -80,6 +82,10 @@ scripts/upgrade/2026-10-15-staging-v2.sh                           # all five, s
 ```
 
 `--env-only` takes one of `gmail-dev`, `gmail-tester`, `gmail`, `xero-dev`, `xero`; `--dry-run` combines with it. Without `--env-only` the script works through all five in that order. Roll out dev first, then tester, then prod: run `--env-only=gmail-dev`, check it with the live staging ladder ([`scripts/harnesses/README.md`](../scripts/harnesses/README.md), drafts only, nothing is sent), then `--env-only=gmail-tester`, then `gmail`, `xero-dev` and `xero`. If the ladder shows `exceededMemory` in Workers Logs, set `STAGING_MAX_CONCURRENT_TRANSFERS` to `1` for that deployment before going further.
+
+### `2026-12-08-browser-provider.sh` — the browser provider (`apps/browser`)
+
+A new Worker pair, `browser-dev` and `browser` (modules `browser_dev` and `browser` here). Per deployment the script runs `tofu plan/apply -target=module.<label>`, writes the `<label>_oauth_kv_id` output over the `REPLACE_WITH_TOFU_OUTPUT_<label>_oauth_kv_id` placeholder in `apps/browser/wrangler.jsonc`, puts the Cloudflare OAuth client secrets `CF_OAUTH_CLIENT_ID` / `CF_OAUTH_CLIENT_SECRET` and `COOKIE_ENCRYPTION_KEY` when missing, then runs `pnpm deploy:browser:dev` (or `deploy:browser`). The default is `browser-dev` only; prod runs only with `--env-only=browser`. `scripts/upgrade/2026-12-08-browser-provider.sh --help` prints the full contract.
 
 ## State
 

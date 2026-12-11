@@ -16,6 +16,7 @@ import type {
   SurfaceReviewEntry,
 } from "@local/shared";
 import { debugLog } from "./config";
+import { parseGroupedItem } from "./item-group";
 
 const MAX_FIELDS = 5;
 const MAX_VALUE_LEN = 256;
@@ -135,10 +136,17 @@ const DIALOG_UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 // push a fact onto what looks like a line of its own or out of its cap.
 const WHITESPACE_RUN = /[\s\p{Zs}\u115F\u1160\u180E\u2800\u3164\uFFA0]+/gu;
 
-/** Dialog-unsafe code points become spaces and whitespace runs collapse to
- *  one space (exported for providers that pre-check a fact fits uncut). */
+/** Most combining marks kept in a row. Ordinary text stacks two or three on
+ *  a base (decomposed Vietnamese, Thai); a longer run ("Zalgo") renders above
+ *  and below its line and smears the neighbouring ones. */
+export const MAX_COMBINING_RUN = 4;
+const COMBINING_OVERRUN = new RegExp(`(\\p{M}{${MAX_COMBINING_RUN}})\\p{M}+`, "gu");
+
+/** Dialog-unsafe code points become spaces, whitespace runs collapse to one
+ *  space and a run of combining marks is cut at `MAX_COMBINING_RUN`
+ *  (exported for providers that pre-check a fact fits uncut). */
 export function cleanDialogText(text: string): string {
-  return text.replace(DIALOG_UNSAFE, " ").replace(WHITESPACE_RUN, " ");
+  return text.replace(DIALOG_UNSAFE, " ").replace(WHITESPACE_RUN, " ").replace(COMBINING_OVERRUN, "$1");
 }
 
 /** Replace every dialog-unsafe code point with a space, collapse whitespace
@@ -165,6 +173,11 @@ export const MAX_DIALOG_FACTS = 8;
 /** Most query pairs an approval dialog shows; a request with more is denied
  *  before the dialog (every pair is shown, so none can hide behind a count). */
 export const MAX_DIALOG_QUERY_PAIRS = 16;
+/** Most item lines (`InspectResult.items`) an approval dialog lists; a
+ *  request with more is denied before the dialog (every item is shown). */
+export const MAX_DIALOG_ITEMS = 25;
+/** Code points of one item line; a longer one is cut with a trailing `…`. */
+export const DIALOG_ITEM_MAX = 200;
 const HEADLINE_MAX = 200;
 const PATH_MAX = 300;
 const QUERY_KEY_MAX = 40;
@@ -229,6 +242,10 @@ export interface DialogMessageParts {
    *  shown; callers refuse more than `MAX_DIALOG_QUERY_PAIRS` beforehand. */
   query?: unknown;
   facts: FormFields;
+  /** One line per record the request acts on (`InspectResult.items`), shown
+   *  numbered before the `Request:` line. Every item is shown; callers refuse more than
+   *  `MAX_DIALOG_ITEMS` beforehand. */
+  items?: readonly string[];
   /** Host-assembled attachments line ("name (N bytes); …"); sanitised again
    *  here, since staged filenames may carry separators. */
   attachments?: string;
@@ -236,7 +253,7 @@ export interface DialogMessageParts {
 
 /** The approval dialog text: headline, opaque-body warning, `Request: METHOD
  *  path`, `Query:`, one line per fact (at most 8), `Attachments:`, then a
- *  fixed trailer. Empty lines are omitted; every caller-influenced part is
+ *  fixed trailer; one numbered line per item goes before the `Request:` line. Empty lines are omitted; every caller-influenced part is
  *  sanitised and bounded; scaffold-fixed text is never truncated. */
 export function composeDialogMessage(parts: DialogMessageParts): string {
   const lines: string[] = [];
@@ -248,6 +265,23 @@ export function composeDialogMessage(parts: DialogMessageParts): string {
         "cannot be shown here; approve only if you expected this upload.",
     );
   }
+  // Items come straight after the headline, ahead of the request line and
+  // the facts: some clients show only the first lines of the message (Claude
+  // Code: three, each cut at the terminal width), and the records are what
+  // the user is approving. Numbered by the scaffold and shown as JSON string
+  // literals, so an item cannot pose as another item, a fact or a line of
+  // its own. A grouped item (item-group.ts, for the papers-please page) shows
+  // as `"<key>" — "<text>"`: each part its own literal, so a key holding the
+  // ` — ` separator cannot pose as more fields, and the raw grammar is not
+  // shown here.
+  (parts.items ?? []).forEach((item, i) => {
+    const shown = sanitiseDialogText(item, DIALOG_ITEM_MAX);
+    const grouped = parseGroupedItem(shown);
+    const body = grouped !== null
+      ? `${JSON.stringify(grouped.key)} — ${JSON.stringify(grouped.text)}`
+      : JSON.stringify(shown);
+    lines.push(`${i + 1}. ${body}`);
+  });
   lines.push(`Request: ${parts.method} ${sanitiseDialogTextMiddle(parts.path, PATH_MAX)}`);
   if (parts.query !== undefined && parts.query !== null) {
     // Every pair is shown (none hidden behind a count); the handler refuses
@@ -312,6 +346,91 @@ export function clientSupportsElicitation(server: ServerLike): boolean {
   return typeof e === "object" && e !== null && !Array.isArray(e);
 }
 
+/** Why this client cannot be asked, as the elicitation outcome that is
+ *  audited and named to the caller: `unsupported` when it does not advertise
+ *  elicitation, `transport-error` when it does but the server object has no
+ *  `elicitInput` to ask with. `undefined` when it can be asked. */
+export function elicitationRefusal(
+  server: ServerLike & { server?: { elicitInput?: unknown } },
+): "unsupported" | "transport-error" | undefined {
+  // Decided from the initialize capabilities only, the same rule as the form
+  // path's own check. The per-request `_meta` source is log-only
+  // (`elicitationModes`; integration design §6.3: no behaviour hangs on it).
+  if (!clientSupportsElicitation(server)) return "unsupported";
+  return typeof server.server?.elicitInput === "function" ? undefined : "transport-error";
+}
+
+/** `_meta` key under which a 2026-07-28 client declares its capabilities on
+ *  every request (integration design §6.1). */
+export const CLIENT_CAPABILITIES_META_KEY = "io.modelcontextprotocol/clientCapabilities";
+
+export type ElicitationMode = "form" | "url";
+export type ElicitationCapsSource = "meta" | "initialize" | "none";
+
+/** A plain, non-array object: the only shape that declares a capability. */
+function isCapsObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** The `elicitation` value the request's `_meta` declares, or `undefined`
+ *  (`null` too, so `??` falls through as in §6.3). */
+function metaElicitation(requestMeta: Record<string, unknown> | undefined): unknown {
+  if (!isCapsObject(requestMeta)) return undefined;
+  const caps = Object.hasOwn(requestMeta, CLIENT_CAPABILITIES_META_KEY)
+    ? requestMeta[CLIENT_CAPABILITIES_META_KEY]
+    : undefined;
+  if (!isCapsObject(caps) || !Object.hasOwn(caps, "elicitation")) return undefined;
+  return caps["elicitation"] ?? undefined;
+}
+
+/** Modes a declared `elicitation` value names: a non-object is none (fail
+ *  closed), bare `{}` is form (2025-11-25 back-compat), otherwise the own
+ *  `form`/`url` keys whose value is a plain object (the MCP shape is
+ *  `form?: {}`; `false`/`null` do not declare), in that fixed order; unknown
+ *  keys are ignored. Used for the `approval-caps` log line only. */
+function modesOf(elicitation: unknown): ElicitationMode[] {
+  if (!isCapsObject(elicitation)) return [];
+  const keys = Object.keys(elicitation);
+  if (keys.length === 0) return ["form"];
+  return (["form", "url"] as const).filter((m) => keys.includes(m) && isCapsObject(elicitation[m]));
+}
+
+/** The elicitation modes the client declares (integration design §6.3): the
+ *  request's `_meta` source first (2026-07-28), then the initialize
+ *  handshake's `getClientCapabilities()` (≤ 2025-11-25). Bare `{}` means
+ *  form. LOG-ONLY: the result feeds the `approval-caps` debug line and
+ *  nothing else; whether the form dialog is offered or refused is decided
+ *  from the initialize capabilities alone (`clientSupportsElicitation`,
+ *  `elicitationRefusal`), never from `requestMeta` (§6.3: no behaviour hangs
+ *  on the meta source). `url` is reported but never acted on (D12:
+ *  URL-mode elicitation is never sent). Logs `{ source, modes }` (never the
+ *  raw capabilities) via `debugLog` marker `approval-caps` when `env` is
+ *  given and enables it. A missing accessor, or a throw from the accessor
+ *  or from reading its `elicitation` property, reads as nothing declared. */
+export function elicitationModes(
+  server: ServerLike,
+  requestMeta?: Record<string, unknown>,
+  env?: { DEBUG_ELICIT?: string; ALLOW_PII_IN_LOGS?: string },
+): { source: ElicitationCapsSource; modes: ElicitationMode[] } {
+  let source: ElicitationCapsSource = "none";
+  let declared: unknown = metaElicitation(requestMeta);
+  if (declared !== undefined) {
+    source = "meta";
+  } else {
+    try {
+      const get = server.server?.getClientCapabilities;
+      const initCaps: unknown = typeof get === "function" ? get.call(server.server) : undefined;
+      declared = isCapsObject(initCaps) ? initCaps["elicitation"] ?? undefined : undefined;
+    } catch {
+      declared = undefined;
+    }
+    if (declared !== undefined) source = "initialize";
+  }
+  const modes = modesOf(declared);
+  if (env !== undefined) debugLog(env, "approval-caps", { source, modes }, { containsPii: false });
+  return { source, modes };
+}
+
 export class ToolError extends Error {
   constructor(message: string) {
     super(message);
@@ -339,6 +458,10 @@ export interface RunElicitationArgs {
   category?: string;
   reason?: string;
   inspectorSummary?: Record<string, Primitive>;
+  /** `InspectResult.items`: one line per record the request acts on, all
+   *  shown in the dialog whatever renderer runs (the handler has already
+   *  refused more than `MAX_DIALOG_ITEMS`). Not written to the audit line. */
+  items?: readonly string[];
   /** Staged files the host will attach (host-assembled bodies): a
    *  pre-sanitised "name (N bytes); …" line appended to the dialog message,
    *  whatever renderer runs. Never contains a token, a handle or file bytes. */
@@ -378,36 +501,28 @@ export interface RunElicitationArgs {
 
 const DEFAULT_ELICIT_TIMEOUT_MS = 60_000;
 
-export async function runElicitation(args: RunElicitationArgs): Promise<void> {
-  const baseAudit = {
-    method: args.method,
-    path: args.path,
-    operationId: args.operationId,
-    decision: "elicit" as const,
-    ...(args.category ? { category: args.category } : {}),
-    ...(args.reason ? { reason: args.reason } : {}),
-    ...(args.queryKeys && args.queryKeys.length > 0 ? { queryKeys: args.queryKeys } : {}),
-  };
+/** The approval dialog as rendered for one request: the renderer's output,
+ *  the facts the dialog shows (sanitised, at most `MAX_DIALOG_FACTS`; what
+ *  the audit records as `elicitFields`) and the composed message text. */
+export interface ApprovalDialog {
+  rendered: ElicitRendererOutput;
+  fields: FormFields;
+  message: string;
+}
 
-  const supportsElicit = clientSupportsElicitation(args.server);
-  const capsRaw = args.server.server?.getClientCapabilities?.();
-  debugLog(
-    args.env,
-    "elicit-caps",
-    {
-      operationId: args.operationId,
-      supportsElicit,
-      capsRaw,
-    },
-    { containsPii: false },
-  );
-  if (!supportsElicit) {
-    args.emitAudit({ ...baseAudit, elicitationOutcome: "unsupported" });
-    throw new ToolError(
-      `Operation ${args.operationId} requires user approval; outcome: unsupported`,
-    );
-  }
+/** The inputs `renderApprovalDialog` reads (a subset of `RunElicitationArgs`). */
+export type RenderApprovalDialogArgs = Pick<
+  RunElicitationArgs,
+  | "spec" | "operationId" | "method" | "path" | "pathParams" | "body"
+  | "opaquePayload" | "query" | "category" | "inspectorSummary" | "items"
+  | "attachments" | "entry" | "elicitRenderers"
+>;
 
+/** Render the approval dialog: renderer resolution (entry, then category,
+ *  then the generic walker), the fixed headline for an opaque payload, and
+ *  `composeDialogMessage`. Pure apart from the provider renderer it calls:
+ *  no capability read, no transport, no audit. */
+export function renderApprovalDialog(args: RenderApprovalDialogArgs): ApprovalDialog {
   const renderer =
     resolveRenderer(args.entry, args.category, args.elicitRenderers) ??
     ((input: Parameters<ElicitRenderer>[0]) => genericWalker({
@@ -438,8 +553,65 @@ export async function runElicitation(args: RunElicitationArgs): Promise<void> {
     path: args.path,
     ...(args.query !== undefined ? { query: args.query } : {}),
     facts: rendered.facts,
+    ...(args.items !== undefined ? { items: args.items } : {}),
     ...(args.attachments !== undefined ? { attachments: args.attachments } : {}),
   });
+  return { rendered, fields, message };
+}
+
+function elicitBaseAudit(args: RunElicitationArgs) {
+  return {
+    method: args.method,
+    path: args.path,
+    operationId: args.operationId,
+    decision: "elicit" as const,
+    ...(args.category ? { category: args.category } : {}),
+    ...(args.reason ? { reason: args.reason } : {}),
+    ...(args.queryKeys && args.queryKeys.length > 0 ? { queryKeys: args.queryKeys } : {}),
+  };
+}
+
+/** The `elicit-caps` debug line and the `unsupported` refusal, ahead of any
+ *  rendering (a client that cannot be asked never runs a renderer). */
+function refuseUnlessFormCapable(args: RunElicitationArgs): void {
+  const supportsElicit = clientSupportsElicitation(args.server);
+  const capsRaw = args.server.server?.getClientCapabilities?.();
+  debugLog(
+    args.env,
+    "elicit-caps",
+    {
+      operationId: args.operationId,
+      supportsElicit,
+      capsRaw,
+    },
+    { containsPii: false },
+  );
+  if (!supportsElicit) {
+    args.emitAudit({ ...elicitBaseAudit(args), elicitationOutcome: "unsupported" });
+    throw new ToolError(
+      `Operation ${args.operationId} requires user approval; outcome: unsupported`,
+    );
+  }
+}
+
+/** Today's form dialog: render, then deliver. Same signature, audit lines,
+ *  texts and timeouts as before the split. */
+export async function runElicitation(args: RunElicitationArgs): Promise<void> {
+  refuseUnlessFormCapable(args);
+  await sendFormElicitation(args, renderApprovalDialog(args));
+}
+
+/** Deliver an already rendered dialog as an in-band form elicitation (a
+ *  single `confirm` boolean), with the same capability refusal, audit lines,
+ *  error texts and timeout as `runElicitation`. Never sends URL mode. */
+export async function deliverFormElicitation(args: RunElicitationArgs, dialog: ApprovalDialog): Promise<void> {
+  refuseUnlessFormCapable(args);
+  await sendFormElicitation(args, dialog);
+}
+
+async function sendFormElicitation(args: RunElicitationArgs, dialog: ApprovalDialog): Promise<void> {
+  const baseAudit = elicitBaseAudit(args);
+  const { fields, message } = dialog;
   const requestedSchema = confirmSchemaForTransport();
 
   const elicitSrv = args.server.server;

@@ -99,17 +99,16 @@ describe("adversarial: surface-review enforcement", () => {
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
-  it("routes messages.batchDelete through runElicitation; audit decision=elicit, elicitationOutcome=transport-error", async () => {
+  it("routes messages.delete through runElicitation; audit decision=elicit, elicitationOutcome=transport-error", async () => {
+    // messages.batchDelete reads every message before its dialog (see
+    // bulk-delete-dialog.test.ts in the provider); the single delete is the
+    // approval-only operation that asks without fetching anything.
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
 
     await expect(
       handleUpstreamRequest({
         ...baseScaffoldArgs,
-        ctx: {
-          method: "POST",
-          path: "/gmail/v1/users/me/messages/batchDelete",
-          body: { ids: ["m1", "m2"] },
-        },
+        ctx: { method: "DELETE", path: "/gmail/v1/users/me/messages/m1" },
       }),
     ).rejects.toThrow(/requires user approval/);
     expect(globalThis.fetch).not.toHaveBeenCalled();
@@ -118,11 +117,11 @@ describe("adversarial: surface-review enforcement", () => {
       .map((c) => c[0])
       .filter((s: unknown): s is string => typeof s === "string" && s.startsWith("AUDIT "))
       .map((s) => JSON.parse(s.slice("AUDIT ".length)));
-    const last = auditLines.find((l: { operationId?: string }) => l.operationId === "gmail.users.messages.batchDelete");
+    const last = auditLines.find((l: { operationId?: string }) => l.operationId === "gmail.users.messages.delete");
     expect(last).toMatchObject({
       decision: "elicit",
       elicitationOutcome: "transport-error",
-      operationId: "gmail.users.messages.batchDelete",
+      operationId: "gmail.users.messages.delete",
     });
   });
 
