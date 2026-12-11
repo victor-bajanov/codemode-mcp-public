@@ -1,0 +1,896 @@
+{
+  "description": "Xero batch-payment Display item grammar (plan 2026-12-03-xero-approval-cards \u00a72.3, with the account field of finding S1). ITEM = TARGET \" \u00b7 \" PAYEE \" \u00b7 \" ACCOUNT \" \u00b7 \" AMOUNT. codemode's paymentItem(input ?? parsed) gives item for every vector whose parsed is not null, except a vector with written: false (codemode never writes it; the page still parses it). The page parses item to parsed, or to null (then every item of the request renders literally). parsed.target null is \"no invoice named\", parsed.payee null is \"payee unknown\", parsed.amount null is \"amount unreadable\" (currency is then null too); parsed.account is {kind: named, number} for account QSTR, {kind: none} for \"no account named\", {kind: unreadable} for \"account unreadable\", {kind: tooLong} for \"account too long\". legacyVectors are the 3-field form (TARGET \" \u00b7 \" PAYEE \" \u00b7 \" AMOUNT) an older codemode writes: the page parses them with account null; a Display that mixes the two forms renders every item literally.",
+  "separator": " \u00b7 ",
+  "itemMaxUnits": 200,
+  "targetQuotedMaxUnits": 40,
+  "payeeQuotedMaxUnits": 45,
+  "accountQuotedMaxUnits": 44,
+  "vectors": [
+    {
+      "name": "plain line",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme Pty Ltd\" \u00b7 account \"062-000 12345678\" \u00b7 92500 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": {
+          "kind": "named",
+          "number": "062-000 12345678"
+        },
+        "amount": 92500,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "invoice by number",
+      "item": "Invoice number \"INV-0042\" \u00b7 payee \"Bolt Supplies\" \u00b7 account \"062-000 87654321\" \u00b7 1250.5 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "number",
+          "ref": "INV-0042"
+        },
+        "payee": "Bolt Supplies",
+        "account": {
+          "kind": "named",
+          "number": "062-000 87654321"
+        },
+        "amount": 1250.5,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "non-AUD currency",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Overseas Ltd\" \u00b7 account \"GB82 WEST 1234 5698 7654 32\" \u00b7 300 USD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Overseas Ltd",
+        "account": {
+          "kind": "named",
+          "number": "GB82 WEST 1234 5698 7654 32"
+        },
+        "amount": 300,
+        "currency": "USD"
+      }
+    },
+    {
+      "name": "no CUR (invoice not read)",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee unknown \u00b7 account \"062-000 12345678\" \u00b7 100",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": null,
+        "account": {
+          "kind": "named",
+          "number": "062-000 12345678"
+        },
+        "amount": 100,
+        "currency": null
+      }
+    },
+    {
+      "name": "payee unknown",
+      "item": "Invoice number \"INV-0043\" \u00b7 payee unknown \u00b7 account \"062-000 12345678\" \u00b7 5",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "number",
+          "ref": "INV-0043"
+        },
+        "payee": null,
+        "account": {
+          "kind": "named",
+          "number": "062-000 12345678"
+        },
+        "amount": 5,
+        "currency": null
+      }
+    },
+    {
+      "name": "credit note by number",
+      "item": "CreditNote number \"CN-7\" \u00b7 payee unknown \u00b7 account \"062-000 12345678\" \u00b7 40",
+      "parsed": {
+        "target": {
+          "kind": "CreditNote",
+          "by": "number",
+          "ref": "CN-7"
+        },
+        "payee": null,
+        "account": {
+          "kind": "named",
+          "number": "062-000 12345678"
+        },
+        "amount": 40,
+        "currency": null
+      }
+    },
+    {
+      "name": "credit note by id, no account named",
+      "item": "CreditNote id \"cn-1\" \u00b7 payee unknown \u00b7 no account named \u00b7 40",
+      "parsed": {
+        "target": {
+          "kind": "CreditNote",
+          "by": "id",
+          "ref": "cn-1"
+        },
+        "payee": null,
+        "account": {
+          "kind": "none"
+        },
+        "amount": 40,
+        "currency": null
+      }
+    },
+    {
+      "name": "prepayment by id, account unreadable",
+      "item": "Prepayment id \"pp-1\" \u00b7 payee unknown \u00b7 account unreadable \u00b7 10",
+      "parsed": {
+        "target": {
+          "kind": "Prepayment",
+          "by": "id",
+          "ref": "pp-1"
+        },
+        "payee": null,
+        "account": {
+          "kind": "unreadable"
+        },
+        "amount": 10,
+        "currency": null
+      }
+    },
+    {
+      "name": "overpayment by id, account too long",
+      "item": "Overpayment id \"op-1\" \u00b7 payee unknown \u00b7 account too long \u00b7 10",
+      "parsed": {
+        "target": {
+          "kind": "Overpayment",
+          "by": "id",
+          "ref": "op-1"
+        },
+        "payee": null,
+        "account": {
+          "kind": "tooLong"
+        },
+        "amount": 10,
+        "currency": null
+      }
+    },
+    {
+      "name": "no invoice named",
+      "item": "no invoice named \u00b7 payee unknown \u00b7 no account named \u00b7 5",
+      "parsed": {
+        "target": null,
+        "payee": null,
+        "account": {
+          "kind": "none"
+        },
+        "amount": 5,
+        "currency": null
+      }
+    },
+    {
+      "name": "amount unreadable",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme Pty Ltd\" \u00b7 account \"062-000 12345678\" \u00b7 amount unreadable",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": {
+          "kind": "named",
+          "number": "062-000 12345678"
+        },
+        "amount": null,
+        "currency": null
+      }
+    },
+    {
+      "name": "payee with quote, backslash, separator and decoy words",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Evil \\\"Co\\\" \\\\ \u00b7 payee unknown \u00b7 \\\"x\\\"\" \u00b7 account \"062-000 12345678\" \u00b7 1 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Evil \"Co\" \\ \u00b7 payee unknown \u00b7 \"x\"",
+        "account": {
+          "kind": "named",
+          "number": "062-000 12345678"
+        },
+        "amount": 1,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "invoice number that tries to close its field",
+      "item": "Invoice number \"INV\\\" \u00b7 payee \\\"Mallory\" \u00b7 payee unknown \u00b7 account \"062-000 12345678\" \u00b7 1",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "number",
+          "ref": "INV\" \u00b7 payee \"Mallory"
+        },
+        "payee": null,
+        "account": {
+          "kind": "named",
+          "number": "062-000 12345678"
+        },
+        "amount": 1,
+        "currency": null
+      }
+    },
+    {
+      "name": "payee that poses as payee unknown",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"payee unknown\" \u00b7 account \"062-000 12345678\" \u00b7 1 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "payee unknown",
+        "account": {
+          "kind": "named",
+          "number": "062-000 12345678"
+        },
+        "amount": 1,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "non-ASCII and astral payee",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Caf\u00e9 \u00dcn\u00efcode \u65e5\u672c \ud83d\udcb8\" \u00b7 account \"062-000 12345678\" \u00b7 7 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Caf\u00e9 \u00dcn\u00efcode \u65e5\u672c \ud83d\udcb8",
+        "account": {
+          "kind": "named",
+          "number": "062-000 12345678"
+        },
+        "amount": 7,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "cut payee ends with an ellipsis",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\u2026\" \u00b7 account \"062-000 12345678\" \u00b7 2 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\u2026",
+        "account": {
+          "kind": "named",
+          "number": "062-000 12345678"
+        },
+        "amount": 2,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "cut invoice number ends with an ellipsis",
+      "item": "Invoice number \"NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN\u2026\" \u00b7 payee unknown \u00b7 account \"062-000 12345678\" \u00b7 2",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "number",
+          "ref": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN\u2026"
+        },
+        "payee": null,
+        "account": {
+          "kind": "named",
+          "number": "062-000 12345678"
+        },
+        "amount": 2,
+        "currency": null
+      }
+    },
+    {
+      "name": "exponent amount",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Big Co\" \u00b7 account \"062-000 12345678\" \u00b7 1e+21 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Big Co",
+        "account": {
+          "kind": "named",
+          "number": "062-000 12345678"
+        },
+        "amount": 1e+21,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "negative amount",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Refund Co\" \u00b7 account \"062-000 12345678\" \u00b7 -3 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Refund Co",
+        "account": {
+          "kind": "named",
+          "number": "062-000 12345678"
+        },
+        "amount": -3,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "decimal amount",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Small Co\" \u00b7 account \"062-000 12345678\" \u00b7 0.1 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Small Co",
+        "account": {
+          "kind": "named",
+          "number": "062-000 12345678"
+        },
+        "amount": 0.1,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "longest item",
+      "item": "Invoice number \"NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN\u2026\" \u00b7 payee \"PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP\u2026\" \u00b7 account \"AB12 3456 7890 1234 5678 9012 3456 7890 12\" \u00b7 -0.0000012345678901234567 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "number",
+          "ref": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN\u2026"
+        },
+        "payee": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP\u2026",
+        "account": {
+          "kind": "named",
+          "number": "AB12 3456 7890 1234 5678 9012 3456 7890 12"
+        },
+        "amount": -0.0000012345678901234567,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "named target, unreadable id",
+      "item": "Invoice id \"\" \u00b7 payee unknown \u00b7 account \"062-000 12345678\" \u00b7 5000",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": ""
+        },
+        "payee": null,
+        "account": {
+          "kind": "named",
+          "number": "062-000 12345678"
+        },
+        "amount": 5000,
+        "currency": null
+      }
+    },
+    {
+      "name": "account with quote, backslash, separator and decoy words",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme Pty Ltd\" \u00b7 account \"1\\\" \u00b7 account too long \u00b7 \\\\\" \u00b7 5 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": {
+          "kind": "named",
+          "number": "1\" \u00b7 account too long \u00b7 \\"
+        },
+        "amount": 5,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "account that poses as account too long",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme Pty Ltd\" \u00b7 account \"account too long\" \u00b7 5 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": {
+          "kind": "named",
+          "number": "account too long"
+        },
+        "amount": 5,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "account that poses as no account named",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme Pty Ltd\" \u00b7 account \"no account named\" \u00b7 5 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": {
+          "kind": "named",
+          "number": "no account named"
+        },
+        "amount": 5,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "account at the limit (42 characters, quoted 44 units)",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme Pty Ltd\" \u00b7 account \"AB12 3456 7890 1234 5678 9012 3456 7890 12\" \u00b7 5 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": {
+          "kind": "named",
+          "number": "AB12 3456 7890 1234 5678 9012 3456 7890 12"
+        },
+        "amount": 5,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "account one over the limit is never cut",
+      "input": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": {
+          "kind": "named",
+          "number": "AB12 3456 7890 1234 5678 9012 3456 7890 123"
+        },
+        "amount": 5,
+        "currency": "AUD"
+      },
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme Pty Ltd\" \u00b7 account too long \u00b7 5 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": {
+          "kind": "tooLong"
+        },
+        "amount": 5,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "a 200-character account is never cut",
+      "input": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": {
+          "kind": "named",
+          "number": "11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+        },
+        "amount": 5,
+        "currency": "AUD"
+      },
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme Pty Ltd\" \u00b7 account too long \u00b7 5 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": {
+          "kind": "tooLong"
+        },
+        "amount": 5,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "account of escaped characters over the limit",
+      "input": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": {
+          "kind": "named",
+          "number": "\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\""
+        },
+        "amount": 5,
+        "currency": "AUD"
+      },
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme Pty Ltd\" \u00b7 account too long \u00b7 5 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": {
+          "kind": "tooLong"
+        },
+        "amount": 5,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "account with bidi controls is cleaned",
+      "input": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": {
+          "kind": "named",
+          "number": "\u202e0620\u202c00 1234\u200b5678"
+        },
+        "amount": 5,
+        "currency": "AUD"
+      },
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme Pty Ltd\" \u00b7 account \"0620 00 1234 5678\" \u00b7 5 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": {
+          "kind": "named",
+          "number": "0620 00 1234 5678"
+        },
+        "amount": 5,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "a visibly blank account is no account named",
+      "input": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": {
+          "kind": "named",
+          "number": " \u200b\t\u202e"
+        },
+        "amount": 5,
+        "currency": "AUD"
+      },
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme Pty Ltd\" \u00b7 no account named \u00b7 5 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": {
+          "kind": "none"
+        },
+        "amount": 5,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "full-width digits in an account",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme Pty Ltd\" \u00b7 account \"062-000 \uff11\uff12\uff13\uff14\" \u00b7 5 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": {
+          "kind": "named",
+          "number": "062-000 \uff11\uff12\uff13\uff14"
+        },
+        "amount": 5,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "an empty account QSTR (parsed; codemode writes no account named)",
+      "written": false,
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme Pty Ltd\" \u00b7 account \"\" \u00b7 5 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": {
+          "kind": "named",
+          "number": ""
+        },
+        "amount": 5,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "empty string",
+      "item": "",
+      "parsed": null
+    },
+    {
+      "name": "two separators",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 \u00b7 payee \"Acme Pty Ltd\" \u00b7 account \"062-000 12345678\" \u00b7 92500 AUD",
+      "parsed": null
+    },
+    {
+      "name": "lower-case currency",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme Pty Ltd\" \u00b7 account \"062-000 12345678\" \u00b7 92500 aud",
+      "parsed": null
+    },
+    {
+      "name": "unquoted payee",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee Acme Pty Ltd \u00b7 account \"062-000 12345678\" \u00b7 92500 AUD",
+      "parsed": null
+    },
+    {
+      "name": "unquoted account",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme Pty Ltd\" \u00b7 account 062-000 12345678 \u00b7 92500 AUD",
+      "parsed": null
+    },
+    {
+      "name": "trailing text",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme Pty Ltd\" \u00b7 account \"062-000 12345678\" \u00b7 92500 AUD extra",
+      "parsed": null
+    },
+    {
+      "name": "NaN amount",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme\" \u00b7 account \"062-000 12345678\" \u00b7 NaN AUD",
+      "parsed": null
+    },
+    {
+      "name": "raw newline in an account QSTR",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme\" \u00b7 account \"062-000\n12345678\" \u00b7 92500 AUD",
+      "parsed": null
+    },
+    {
+      "name": "unescaped quote in an account QSTR",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme\" \u00b7 account \"062\"000\" \u00b7 92500 AUD",
+      "parsed": null
+    },
+    {
+      "name": "invalid JSON escape",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Ac\\u12\" \u00b7 account \"062-000 12345678\" \u00b7 92500 AUD",
+      "parsed": null
+    },
+    {
+      "name": "currency without an amount",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme\" \u00b7 account \"062-000 12345678\" \u00b7 amount unreadable AUD",
+      "parsed": null
+    },
+    {
+      "name": "unknown target kind",
+      "item": "Bill id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme\" \u00b7 account \"062-000 12345678\" \u00b7 92500 AUD",
+      "parsed": null
+    },
+    {
+      "name": "bullet lookalike separator",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u2022 payee \"Acme\" \u2022 account \"062-000 12345678\" \u2022 92500 AUD",
+      "parsed": null
+    },
+    {
+      "name": "leading zero amount",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme\" \u00b7 account \"062-000 12345678\" \u00b7 092500 AUD",
+      "parsed": null
+    },
+    {
+      "name": "account before payee",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 account \"062-000 12345678\" \u00b7 payee \"Acme\" \u00b7 92500 AUD",
+      "parsed": null
+    },
+    {
+      "name": "two account fields",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme\" \u00b7 account \"062-000 12345678\" \u00b7 account \"1\" \u00b7 92500 AUD",
+      "parsed": null
+    },
+    {
+      "name": "unknown account word",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme\" \u00b7 account missing \u00b7 92500 AUD",
+      "parsed": null
+    },
+    {
+      "name": "account constant followed by a QSTR",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme\" \u00b7 account too long \"1\" \u00b7 92500 AUD",
+      "parsed": null
+    },
+    {
+      "name": "capitalised account word",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme\" \u00b7 Account \"062-000 12345678\" \u00b7 92500 AUD",
+      "parsed": null
+    },
+    {
+      "name": "an account QSTR that is not a JSON string",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme\" \u00b7 account \"\\x41\" \u00b7 92500 AUD",
+      "parsed": null
+    }
+  ],
+  "legacyVectors": [
+    {
+      "name": "legacy plain line",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme Pty Ltd\" \u00b7 92500 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "Acme Pty Ltd",
+        "account": null,
+        "amount": 92500,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "legacy invoice by number",
+      "item": "Invoice number \"INV-0042\" \u00b7 payee \"Bolt Supplies\" \u00b7 1250.5 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "number",
+          "ref": "INV-0042"
+        },
+        "payee": "Bolt Supplies",
+        "account": null,
+        "amount": 1250.5,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "legacy payee unknown, no CUR",
+      "item": "Invoice number \"INV-0043\" \u00b7 payee unknown \u00b7 5",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "number",
+          "ref": "INV-0043"
+        },
+        "payee": null,
+        "account": null,
+        "amount": 5,
+        "currency": null
+      }
+    },
+    {
+      "name": "legacy no invoice named, amount unreadable",
+      "item": "no invoice named \u00b7 payee unknown \u00b7 amount unreadable",
+      "parsed": {
+        "target": null,
+        "payee": null,
+        "account": null,
+        "amount": null,
+        "currency": null
+      }
+    },
+    {
+      "name": "legacy credit note by id",
+      "item": "CreditNote id \"cn-1\" \u00b7 payee unknown \u00b7 40",
+      "parsed": {
+        "target": {
+          "kind": "CreditNote",
+          "by": "id",
+          "ref": "cn-1"
+        },
+        "payee": null,
+        "account": null,
+        "amount": 40,
+        "currency": null
+      }
+    },
+    {
+      "name": "legacy payee that poses as an account field",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"x \u00b7 account too long\" \u00b7 1 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "x \u00b7 account too long",
+        "account": null,
+        "amount": 1,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "legacy payee cut at the old 90-unit limit",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\u2026\" \u00b7 2 AUD",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": "11111111-0000-4000-8000-000000000001"
+        },
+        "payee": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\u2026",
+        "account": null,
+        "amount": 2,
+        "currency": "AUD"
+      }
+    },
+    {
+      "name": "legacy named target, unreadable id",
+      "item": "Invoice id \"\" \u00b7 payee unknown \u00b7 5000",
+      "parsed": {
+        "target": {
+          "kind": "Invoice",
+          "by": "id",
+          "ref": ""
+        },
+        "payee": null,
+        "account": null,
+        "amount": 5000,
+        "currency": null
+      }
+    },
+    {
+      "name": "legacy unquoted payee",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee Acme Pty Ltd \u00b7 92500 AUD",
+      "parsed": null
+    },
+    {
+      "name": "legacy trailing text",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 payee \"Acme Pty Ltd\" \u00b7 92500 AUD extra",
+      "parsed": null
+    },
+    {
+      "name": "legacy two separators",
+      "item": "Invoice id \"11111111-0000-4000-8000-000000000001\" \u00b7 \u00b7 payee \"Acme Pty Ltd\" \u00b7 92500 AUD",
+      "parsed": null
+    }
+  ]
+}

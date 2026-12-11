@@ -1,0 +1,245 @@
+{
+  "DELETE /calendar/v3/calendars/{calendarId} calendar.calendars.delete": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "DELETE /calendar/v3/calendars/{calendarId}/acl/{ruleId} calendar.acl.delete": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "DELETE /calendar/v3/calendars/{calendarId}/events/{eventId} calendar.events.delete": {
+    "description": "\n\nACCESS: requires interactive user approval; clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything."
+  },
+  "DELETE /calendar/v3/users/me/calendarList/{calendarId} calendar.calendarList.delete": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "DELETE /gmail/v1/users/{userId}/messages/{id} gmail.users.messages.delete": {
+    "description": "\n\nACCESS: requires interactive user approval; clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything. Each call raises its own approval. To delete several messages, use gmail.users.messages.batchDelete: one approval that lists them all."
+  },
+  "DELETE /gmail/v1/users/{userId}/settings/cse/identities/{cseEmailAddress} gmail.users.settings.cse.identities.delete": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "DELETE /gmail/v1/users/{userId}/settings/delegates/{delegateEmail} gmail.users.settings.delegates.delete": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "DELETE /gmail/v1/users/{userId}/settings/filters/{id} gmail.users.settings.filters.delete": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "DELETE /gmail/v1/users/{userId}/settings/forwardingAddresses/{forwardingEmail} gmail.users.settings.forwardingAddresses.delete": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "DELETE /gmail/v1/users/{userId}/settings/sendAs/{sendAsEmail} gmail.users.settings.sendAs.delete": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "DELETE /gmail/v1/users/{userId}/settings/sendAs/{sendAsEmail}/smimeInfo/{id} gmail.users.settings.sendAs.smimeInfo.delete": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "DELETE /gmail/v1/users/{userId}/threads/{id} gmail.users.threads.delete": {
+    "description": "\n\nACCESS: requires interactive user approval; clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything. Each call raises its own approval. To delete several threads with one approval, pass their message ids to gmail.users.messages.batchDelete."
+  },
+  "GET /calendar/v3/calendars/{calendarId}/acl calendar.acl.list": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "GET /calendar/v3/calendars/{calendarId}/acl/{ruleId} calendar.acl.get": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "GET /gmail/v1/users/{userId}/history gmail.users.history.list": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "GET /gmail/v1/users/{userId}/settings/autoForwarding gmail.users.settings.getAutoForwarding": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "GET /gmail/v1/users/{userId}/settings/cse/identities gmail.users.settings.cse.identities.list": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "GET /gmail/v1/users/{userId}/settings/cse/identities/{cseEmailAddress} gmail.users.settings.cse.identities.get": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "GET /gmail/v1/users/{userId}/settings/cse/keypairs gmail.users.settings.cse.keypairs.list": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "GET /gmail/v1/users/{userId}/settings/cse/keypairs/{keyPairId} gmail.users.settings.cse.keypairs.get": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "GET /gmail/v1/users/{userId}/settings/delegates gmail.users.settings.delegates.list": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "GET /gmail/v1/users/{userId}/settings/delegates/{delegateEmail} gmail.users.settings.delegates.get": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "GET /gmail/v1/users/{userId}/settings/forwardingAddresses gmail.users.settings.forwardingAddresses.list": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "GET /gmail/v1/users/{userId}/settings/forwardingAddresses/{forwardingEmail} gmail.users.settings.forwardingAddresses.get": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "GET /gmail/v1/users/{userId}/settings/imap gmail.users.settings.getImap": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "GET /gmail/v1/users/{userId}/settings/language gmail.users.settings.getLanguage": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "GET /gmail/v1/users/{userId}/settings/pop gmail.users.settings.getPop": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "GET /gmail/v1/users/{userId}/settings/sendAs gmail.users.settings.sendAs.list": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "GET /gmail/v1/users/{userId}/settings/sendAs/{sendAsEmail} gmail.users.settings.sendAs.get": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "GET /gmail/v1/users/{userId}/settings/sendAs/{sendAsEmail}/smimeInfo gmail.users.settings.sendAs.smimeInfo.list": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "GET /gmail/v1/users/{userId}/settings/sendAs/{sendAsEmail}/smimeInfo/{id} gmail.users.settings.sendAs.smimeInfo.get": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "GET /gmail/v1/users/{userId}/settings/vacation gmail.users.settings.getVacation": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "PATCH /calendar/v3/calendars/{calendarId} calendar.calendars.patch": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "PATCH /calendar/v3/calendars/{calendarId}/acl/{ruleId} calendar.acl.patch": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "PATCH /calendar/v3/calendars/{calendarId}/events/{eventId} calendar.events.patch": {
+    "description": "\n\nACCESS: allowed, but each request is inspected at call time and may be refused. The calendar must be on this deployment's calendar allow-list (CALENDAR_WRITE_ALLOWLIST; use `primary` for the user's own calendar; unset means every event write is denied). An outOfOffice/focusTime `declineMessage` is denied. Every attendee must be on the outbound allowlist (OUTBOUND_RECIPIENT_ALLOWLIST; unset means an empty list, so any attendee at all is denied). One off-allowlist attendee denies the whole write outright — a hard deny, not an approval prompt. Only Google rooms/equipment (`resource: true` at resource.calendar.google.com) are exempt. Send the event as a JSON object in `body`; any other payload is denied. More than 25 attendees, counted after de-duplication, needs interactive approval instead. A body with no `attendees` array is not subject to the attendee check. The stored event is read first: an event the user does not organise is denied, and one that already has guests off the outbound allowlist needs interactive approval. The exception on someone else's event is an RSVP: a body of only `attendees`, equal to the stored list except the user's own entry's `responseStatus` (accepted, declined, tentative or needsAction), with no comment or additionalGuests. Where approval is required, clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything."
+  },
+  "PATCH /calendar/v3/users/me/calendarList/{calendarId} calendar.calendarList.patch": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "PATCH /gmail/v1/users/{userId}/settings/cse/identities/{emailAddress} gmail.users.settings.cse.identities.patch": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "PATCH /gmail/v1/users/{userId}/settings/sendAs/{sendAsEmail} gmail.users.settings.sendAs.patch": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "POST /calendar/v3/calendars calendar.calendars.insert": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "POST /calendar/v3/calendars/{calendarId}/acl calendar.acl.insert": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "POST /calendar/v3/calendars/{calendarId}/acl/watch calendar.acl.watch": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "POST /calendar/v3/calendars/{calendarId}/clear calendar.calendars.clear": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "POST /calendar/v3/calendars/{calendarId}/events calendar.events.insert": {
+    "description": "\n\nACCESS: allowed, but each request is inspected at call time and may be refused. The calendar must be on this deployment's calendar allow-list (CALENDAR_WRITE_ALLOWLIST; use `primary` for the user's own calendar; unset means every event write is denied). An outOfOffice/focusTime `declineMessage` is denied. Every attendee must be on the outbound allowlist (OUTBOUND_RECIPIENT_ALLOWLIST; unset means an empty list, so any attendee at all is denied). One off-allowlist attendee denies the whole write outright — a hard deny, not an approval prompt. Only Google rooms/equipment (`resource: true` at resource.calendar.google.com) are exempt. Send the event as a JSON object in `body`; any other payload is denied. More than 25 attendees, counted after de-duplication, needs interactive approval instead. A body with no `attendees` array is not subject to the attendee check. Where approval is required, clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything."
+  },
+  "POST /calendar/v3/calendars/{calendarId}/events/import calendar.events.import": {
+    "description": "\n\nACCESS: each request is inspected at call time and may be refused before any approval is sought; otherwise it requires interactive user approval; clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything. The calendar must be on this deployment's calendar allow-list (CALENDAR_WRITE_ALLOWLIST; use `primary` for the user's own calendar; unset means every event write is denied). An outOfOffice/focusTime `declineMessage` is denied. Every attendee must be on the outbound allowlist (OUTBOUND_RECIPIENT_ALLOWLIST; unset means an empty list, so any attendee at all is denied). One off-allowlist attendee denies the whole write outright — a hard deny, not an approval prompt. Only Google rooms/equipment (`resource: true` at resource.calendar.google.com) are exempt. Send the event as a JSON object in `body`; any other payload is denied. The attendee check runs before approval is sought, so an off-allowlist attendee denies the import without reaching it."
+  },
+  "POST /calendar/v3/calendars/{calendarId}/events/quickAdd calendar.events.quickAdd": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "POST /calendar/v3/calendars/{calendarId}/events/watch calendar.events.watch": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "POST /calendar/v3/calendars/{calendarId}/events/{eventId}/move calendar.events.move": {
+    "description": "\n\nACCESS: allowed, but each request is inspected at call time and may be refused. Both the event's calendar and the `destination` query parameter must be on this deployment's calendar allow-list (CALENDAR_WRITE_ALLOWLIST); the request takes no body."
+  },
+  "POST /calendar/v3/channels/stop calendar.channels.stop": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "POST /calendar/v3/users/me/calendarList calendar.calendarList.insert": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "POST /calendar/v3/users/me/calendarList/watch calendar.calendarList.watch": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "POST /calendar/v3/users/me/settings/watch calendar.settings.watch": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "POST /gmail/v1/users/{userId}/drafts/send gmail.users.drafts.send": {
+    "description": "\n\nACCESS: allowed, but each request is inspected at call time and may be refused. Sending by id alone is always denied: drafts are created and updated without recipient checks, and the stored draft cannot be read at send time. Send it as an update-and-send instead — POST `{ id, message: { raw } }` carrying the full message — so the recipients ride in the request. `message.raw` is the only field read: a `payload`, or any key inside `message` other than raw, threadId, labelIds and id, is denied, as is an empty `raw`. Those To/Cc/Bcc addresses must then all be on this deployment's outbound allowlist (the OUTBOUND_RECIPIENT_ALLOWLIST var; unset means every send is denied), written as a bare addr@host or Name <addr@host> with no quotes or comments, and more than 25 of them needs interactive approval. Where approval is required, clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything."
+  },
+  "POST /gmail/v1/users/{userId}/messages gmail.users.messages.insert": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "POST /gmail/v1/users/{userId}/messages/batchDelete gmail.users.messages.batchDelete": {
+    "description": "\n\nACCESS: each request is inspected at call time and may be refused before any approval is sought; otherwise it requires interactive user approval; clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything. One approval covers the whole call: at most 25 messages, each read first and listed to the user by sender, subject and date. The user approves all of them or none; if they decline, ask which to keep and send a new call without those. `body` must be exactly `{ ids: [...] }` with distinct ids; a larger batch, or an id that is not found, is denied and nothing is deleted. For more messages, split into several calls, or move them to TRASH with gmail.users.messages.batchModify (no approval, recoverable)."
+  },
+  "POST /gmail/v1/users/{userId}/messages/import gmail.users.messages.import": {
+    "description": "\n\nACCESS: each request is inspected at call time and may be refused before any approval is sought; otherwise it requires interactive user approval; clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything. The message is read from `raw` only (base64url RFC 822); a body with `payload` or any key other than raw, threadId and labelIds is denied before approval is sought, as is a header block with ambiguous line endings."
+  },
+  "POST /gmail/v1/users/{userId}/messages/send gmail.users.messages.send": {
+    "description": "\n\nACCESS: allowed, but each request is inspected at call time and may be refused. Every To/Cc/Bcc recipient must be on this deployment's outbound allowlist (the OUTBOUND_RECIPIENT_ALLOWLIST var; unset means an empty list, so every send is denied). One off-allowlist address denies the send. The message is read from `raw` only (base64url RFC 822, in a JSON body): a body carrying `payload`, `message` or any key other than raw, threadId and labelIds is denied, as is one whose `raw` is missing, empty or has no readable recipients. To upload the message as bytes, use gmail.users.messages.send.media. Write each recipient as a bare addr@host or Name <addr@host>: quoted names, comments and names holding @ : ; , [ ] \\ are denied even for allowlisted addresses. More than 25 recipients needs interactive approval instead. Where approval is required, clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything."
+  },
+  "POST /gmail/v1/users/{userId}/settings/cse/identities gmail.users.settings.cse.identities.create": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "POST /gmail/v1/users/{userId}/settings/cse/keypairs gmail.users.settings.cse.keypairs.create": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "POST /gmail/v1/users/{userId}/settings/cse/keypairs/{keyPairId}:disable gmail.users.settings.cse.keypairs.disable": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "POST /gmail/v1/users/{userId}/settings/cse/keypairs/{keyPairId}:enable gmail.users.settings.cse.keypairs.enable": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "POST /gmail/v1/users/{userId}/settings/cse/keypairs/{keyPairId}:obliterate gmail.users.settings.cse.keypairs.obliterate": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "POST /gmail/v1/users/{userId}/settings/delegates gmail.users.settings.delegates.create": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "POST /gmail/v1/users/{userId}/settings/filters gmail.users.settings.filters.create": {
+    "description": "\n\nACCESS: allowed, but each request is inspected at call time and may be refused. The filter's `action` block is checked: a non-empty `forward` or `forwardingEmail` STRING is denied (`forward: true` is not forwarding). `addLabelIds` with \"TRASH\" or \"SPAM\", or `removeLabelIds` with \"INBOX\" (auto-archive), needs interactive approval. A body with no `action` object, or an `action` key other than addLabelIds, removeLabelIds, forward (or their snake_case forms), is denied. Other label-only actions pass. Where approval is required, clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything."
+  },
+  "POST /gmail/v1/users/{userId}/settings/forwardingAddresses gmail.users.settings.forwardingAddresses.create": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "POST /gmail/v1/users/{userId}/settings/sendAs gmail.users.settings.sendAs.create": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "POST /gmail/v1/users/{userId}/settings/sendAs/{sendAsEmail}/smimeInfo gmail.users.settings.sendAs.smimeInfo.insert": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "POST /gmail/v1/users/{userId}/settings/sendAs/{sendAsEmail}/smimeInfo/{id}/setDefault gmail.users.settings.sendAs.smimeInfo.setDefault": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "POST /gmail/v1/users/{userId}/settings/sendAs/{sendAsEmail}/verify gmail.users.settings.sendAs.verify": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "POST /gmail/v1/users/{userId}/stop gmail.users.stop": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "POST /gmail/v1/users/{userId}/watch gmail.users.watch": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "POST /upload/gmail/v1/users/{userId}/messages/send gmail.users.messages.send.media": {
+    "description": "\n\nACCESS: allowed, but each request is inspected at call time and may be refused. Query `uploadType: \"media\"` and contentType `message/rfc822` (no parameter but an optional charset) are required; other query parameters beyond upload_protocol=raw, fields, prettyPrint and quotaUser are denied. Every To/Cc/Bcc recipient must be on this deployment's outbound allowlist (OUTBOUND_RECIPIENT_ALLOWLIST; unset means every send is denied); one off-allowlist address denies the send. All headers, and the blank line ending them, must come before the first staged `composed` segment; a staged file placed earlier, or a whole pre-built message sent as one staged segment, is denied. Write each recipient as a bare addr@host or Name <addr@host> with no quotes or comments. The whole message may be at most 36700160 bytes (35 MiB). More than 25 recipients needs interactive approval. Where approval is required, clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything."
+  },
+  "PUT /calendar/v3/calendars/{calendarId} calendar.calendars.update": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "PUT /calendar/v3/calendars/{calendarId}/acl/{ruleId} calendar.acl.update": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "PUT /calendar/v3/calendars/{calendarId}/events/{eventId} calendar.events.update": {
+    "description": "\n\nACCESS: allowed, but each request is inspected at call time and may be refused. The calendar must be on this deployment's calendar allow-list (CALENDAR_WRITE_ALLOWLIST; use `primary` for the user's own calendar; unset means every event write is denied). An outOfOffice/focusTime `declineMessage` is denied. Every attendee must be on the outbound allowlist (OUTBOUND_RECIPIENT_ALLOWLIST; unset means an empty list, so any attendee at all is denied). One off-allowlist attendee denies the whole write outright — a hard deny, not an approval prompt. Only Google rooms/equipment (`resource: true` at resource.calendar.google.com) are exempt. Send the event as a JSON object in `body`; any other payload is denied. More than 25 attendees, counted after de-duplication, needs interactive approval instead. A body with no `attendees` array is not subject to the attendee check. The stored event is read first: an event the user does not organise is denied, and one that already has guests off the outbound allowlist needs interactive approval. Where approval is required, clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything."
+  },
+  "PUT /calendar/v3/users/me/calendarList/{calendarId} calendar.calendarList.update": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "PUT /gmail/v1/users/{userId}/settings/autoForwarding gmail.users.settings.updateAutoForwarding": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "PUT /gmail/v1/users/{userId}/settings/imap gmail.users.settings.updateImap": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "PUT /gmail/v1/users/{userId}/settings/language gmail.users.settings.updateLanguage": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "PUT /gmail/v1/users/{userId}/settings/pop gmail.users.settings.updatePop": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "PUT /gmail/v1/users/{userId}/settings/sendAs/{sendAsEmail} gmail.users.settings.sendAs.update": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail."
+  },
+  "PUT /gmail/v1/users/{userId}/settings/vacation gmail.users.settings.updateVacation": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail."
+  }
+}

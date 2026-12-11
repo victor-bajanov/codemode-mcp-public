@@ -4,6 +4,10 @@
   "main": "src/index.ts",
   "compatibility_date": "2025-03-10",
   "compatibility_flags": ["nodejs_compat"],
+  // workers.dev only; no preview URLs (Access guards /authorize on the main
+  // hostname only). Inherited by every env.
+  "workers_dev": true,
+  "preview_urls": false,
   "kv_namespaces": [
     { "binding": "OAUTH_KV", "id": "REPLACE_WITH_YOUR_KV_NAMESPACE_ID" }
   ],
@@ -26,6 +30,18 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["XeroMCP"] },
     { "tag": "v2", "new_sqlite_classes": ["XeroTokenBroker"] }
+  ],
+  // Papers Please out-of-band approvals (prod). `services` is not inherited,
+  // so xero-dev keeps its own approvals-dev binding. props.deployment must
+  // equal vars.DEPLOYMENT_NAME; the deployment must also be listed in the
+  // approvals Worker's PROVIDERS before this deploys.
+  "services": [
+    {
+      "binding": "APPROVALS",
+      "service": "approvals",
+      "entrypoint": "ProviderApi",
+      "props": { "contract": 1, "deployment": "xero", "provider": "xero", "tenant": "your-tenant" }
+    }
   ],
   "vars": {
     "DEPLOYMENT_NAME": "xero",
@@ -71,6 +87,18 @@
       "migrations": [
         { "tag": "v1", "new_sqlite_classes": ["XeroMCP"] },
         { "tag": "v2", "new_sqlite_classes": ["XeroTokenBroker"] }
+      ],
+      // Papers Please out-of-band approvals (dev). `services` is not
+      // inherited, so the top-level xero keeps its own prod binding.
+      // props.deployment must equal vars.DEPLOYMENT_NAME; the deployment must
+      // also be listed in approvals-dev's PROVIDERS before this deploys.
+      "services": [
+        {
+          "binding": "APPROVALS",
+          "service": "approvals-dev",
+          "entrypoint": "ProviderApi",
+          "props": { "contract": 1, "deployment": "xero-dev", "provider": "xero", "tenant": "your-tenant-dev" }
+        }
       ],
       "vars": {
         "DEPLOYMENT_NAME": "xero-dev",

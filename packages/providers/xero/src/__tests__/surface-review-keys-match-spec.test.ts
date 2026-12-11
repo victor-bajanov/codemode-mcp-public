@@ -12,6 +12,14 @@ import { inspectRepeatingInvoiceDraft } from "../inspectors/repeating-invoices";
 import { inspectContactWrite, inspectStoredContact } from "../inspectors/contacts";
 import { inspectAttachmentUpload } from "../inspectors/attachments";
 import { contactChange } from "../elicit-renderers";
+import { afterInvoiceAuthorise, inspectInvoiceUpdate, inspectStoredInvoiceUpdate, invoiceApproveRenderer } from "../invoice-approve";
+import {
+  inspectPaymentCreate,
+  inspectPaymentsCreate,
+  inspectPaymentTargets,
+  inspectPaymentsTargets,
+  paymentRenderer,
+} from "../payments";
 
 providerSurfaceReviewTests(xeroProvider);
 
@@ -26,6 +34,8 @@ describe("xero-specific surface-review entries", () => {
       "xero.payroll.au.updateEmployee",
       "xero.payroll.au.createPayRun",
       "xero.payroll.au.updatePayRun",
+      "xero.accounting.createPayment",
+      "xero.accounting.createPayments",
       // Tier 3
       "xero.accounting.deleteTrackingCategory",
       "xero.accounting.updateTaxRate",
@@ -38,11 +48,54 @@ describe("xero-specific surface-review entries", () => {
     }
   });
 
-  it("updateInvoice is wired to the draft inspector", () => {
+  // Plan 2026-12-03-xero-approve-and-pay §2.1: updateInvoice stays a static
+  // allow; its inspector sends every non-approval body to the draft inspector
+  // and escalates a status-only AUTHORISED body to an approval.
+  it("updateInvoice is wired to the invoice-update inspector, hook and approval renderer", () => {
     const entry = surfaceReview["xero.accounting.updateInvoice"];
     expect(entry).toBeDefined();
     expect(entry?.decision).toBe("allow");
-    expect(entry?.inspect).toBe(inspectInvoiceDraft);
+    expect(entry?.category).toBeUndefined();
+    expect(entry?.inspect).toBe(inspectInvoiceUpdate);
+    expect(entry?.inspectUpstream).toBe(inspectStoredInvoiceUpdate);
+    expect(entry?.elicit).toBe(invoiceApproveRenderer);
+    expect(entry?.displayUpstream).toBeUndefined();
+    expect(entry?.afterApprovedWrite).toBe(afterInvoiceAuthorise);
+    expect(entry?.approval?.describe).toBe("Approve (authorise) a Xero invoice");
+    expect(entry?.clientNote?.trim()).toBeTruthy();
+  });
+
+  // Plan §10: the post-write check is on updateInvoice only.
+  it("afterApprovedWrite is set on updateInvoice and on no other entry", () => {
+    const withHook = Object.entries(surfaceReview).filter(([, e]) => e.afterApprovedWrite !== undefined).map(([id]) => id);
+    expect(withHook).toEqual(["xero.accounting.updateInvoice"]);
+  });
+
+  // Plan §2.2: the two payment writes are static elicits with a shape
+  // inspector, a target-reading hook and the payment renderer.
+  it("createPayment and createPayments are wired to the payment inspectors, hooks and renderer", () => {
+    const cases = [
+      ["xero.accounting.createPayment", inspectPaymentCreate, inspectPaymentTargets, "Record a payment against a Xero invoice"],
+      ["xero.accounting.createPayments", inspectPaymentsCreate, inspectPaymentsTargets, "Record payments against Xero invoices"],
+    ] as const;
+    for (const [id, inspect, hook, describe] of cases) {
+      const entry = surfaceReview[id];
+      expect(entry, id).toBeDefined();
+      expect(entry?.decision, id).toBe("elicit");
+      expect(entry?.category, id).toBe("financial_legal");
+      expect(entry?.inspect, id).toBe(inspect);
+      expect(entry?.inspectUpstream, id).toBe(hook);
+      expect(entry?.elicit, id).toBe(paymentRenderer);
+      expect(entry?.displayUpstream, id).toBeUndefined();
+      expect(entry?.approval?.describe, id).toBe(describe);
+      expect(entry?.clientNote?.trim(), id).toBeTruthy();
+    }
+  });
+
+  it("deletePayment and createPaymentHistory stay out of the surface review (denied)", () => {
+    for (const id of ["xero.accounting.deletePayment", "xero.accounting.createPaymentHistory"]) {
+      expect(surfaceReview[id], id).toBeUndefined();
+    }
   });
 
   it("credit-note create/update endpoints are wired to the credit-note draft inspector", () => {
@@ -90,11 +143,15 @@ describe("xero-specific surface-review entries", () => {
     for (const id of [
       "xero.accounting.createInvoices",
       "xero.accounting.updateOrCreateInvoices",
-      "xero.accounting.updateInvoice",
     ]) {
       expect(surfaceReview[id]?.inspect, id).toBe(inspectInvoiceDraft);
       expect(surfaceReview[id]?.inspectUpstream, id).toBe(inspectStoredInvoice);
     }
+    // updateInvoice: the approval-aware wrappers, which hand every
+    // non-approval body to inspectInvoiceDraft / inspectStoredInvoice
+    // (plan 2026-12-03-xero-approve-and-pay §2.1).
+    expect(surfaceReview["xero.accounting.updateInvoice"]?.inspect).toBe(inspectInvoiceUpdate);
+    expect(surfaceReview["xero.accounting.updateInvoice"]?.inspectUpstream).toBe(inspectStoredInvoiceUpdate);
     for (const id of [
       "xero.accounting.createCreditNotes",
       "xero.accounting.updateOrCreateCreditNotes",

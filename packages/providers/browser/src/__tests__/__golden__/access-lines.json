@@ -1,0 +1,250 @@
+{
+  "POST /cdp/DOM.setFileInputFiles cdp.DOM.setFileInputFiles": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Extensions.clearStorageItems cdp.Extensions.clearStorageItems": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Extensions.getExtensions cdp.Extensions.getExtensions": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Extensions.getStorageItems cdp.Extensions.getStorageItems": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Extensions.loadUnpacked cdp.Extensions.loadUnpacked": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Extensions.removeStorageItems cdp.Extensions.removeStorageItems": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Extensions.setStorageItems cdp.Extensions.setStorageItems": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Extensions.triggerAction cdp.Extensions.triggerAction": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Extensions.uninstall cdp.Extensions.uninstall": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Fetch.continueRequest cdp.Fetch.continueRequest": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Fetch.continueResponse cdp.Fetch.continueResponse": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Fetch.continueWithAuth cdp.Fetch.continueWithAuth": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Fetch.disable cdp.Fetch.disable": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Fetch.enable cdp.Fetch.enable": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Fetch.failRequest cdp.Fetch.failRequest": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Fetch.fulfillRequest cdp.Fetch.fulfillRequest": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Fetch.getResponseBody cdp.Fetch.getResponseBody": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Fetch.takeResponseBodyAsStream cdp.Fetch.takeResponseBodyAsStream": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Input.dispatchDragEvent cdp.Input.dispatchDragEvent": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Dragging local files is not available.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "POST /cdp/Network.clearBrowserCookies cdp.Network.clearBrowserCookies": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Network.continueInterceptedRequest cdp.Network.continueInterceptedRequest": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Network.deleteCookies cdp.Network.deleteCookies": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Network.deleteDeviceBoundSession cdp.Network.deleteDeviceBoundSession": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Network.enableDeviceBoundSessions cdp.Network.enableDeviceBoundSessions": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Network.getAllCookies cdp.Network.getAllCookies": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Network.getCookies cdp.Network.getCookies": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Network.getResponseBodyForInterception cdp.Network.getResponseBodyForInterception": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Network.loadNetworkResource cdp.Network.loadNetworkResource": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Only http(s) URLs to non-loopback hosts are accepted here.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "POST /cdp/Network.setCookie cdp.Network.setCookie": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Network.setCookies cdp.Network.setCookies": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Network.setRequestInterception cdp.Network.setRequestInterception": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Network.takeResponseBodyForInterceptionAsStream cdp.Network.takeResponseBodyForInterceptionAsStream": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/PWA.install cdp.PWA.install": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/PWA.launch cdp.PWA.launch": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/PWA.launchFilesInApp cdp.PWA.launchFilesInApp": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Page.deleteCookie cdp.Page.deleteCookie": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Page.navigate cdp.Page.navigate": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Only http(s) URLs to non-loopback hosts, about:blank and data: URLs are accepted here.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "POST /cdp/Security.handleCertificateError cdp.Security.handleCertificateError": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Security.setIgnoreCertificateErrors cdp.Security.setIgnoreCertificateErrors": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Security.setOverrideCertificateErrors cdp.Security.setOverrideCertificateErrors": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Storage.clearCookies cdp.Storage.clearCookies": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Storage.clearDataForOrigin cdp.Storage.clearDataForOrigin": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Refused when storageTypes includes cookies or all; name the other storage types.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "POST /cdp/Storage.clearDataForStorageKey cdp.Storage.clearDataForStorageKey": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Refused when storageTypes includes cookies or all; name the other storage types.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "POST /cdp/Storage.getCookies cdp.Storage.getCookies": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Storage.setCookies cdp.Storage.setCookies": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Target.attachToBrowserTarget cdp.Target.attachToBrowserTarget": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Target.createBrowserContext cdp.Target.createBrowserContext": {
+    "description": "\n\nACCESS: allowed, but each request is inspected at call time and may be refused. Refused when the body has proxyServer or proxyBypassList.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "POST /cdp/Target.createTarget cdp.Target.createTarget": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Only http(s) URLs to non-loopback hosts, about:blank and data: URLs are accepted here. An empty url opens about:blank.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "POST /cdp/Target.exposeDevToolsProtocol cdp.Target.exposeDevToolsProtocol": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Target.getDevToolsTarget cdp.Target.getDevToolsTarget": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Target.openDevTools cdp.Target.openDevTools": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Target.sendMessageToTarget cdp.Target.sendMessageToTarget": {
+    "description": "\n\nACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Target.setRemoteLocations cdp.Target.setRemoteLocations": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Tethering.bind cdp.Tethering.bind": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Tethering.unbind cdp.Tethering.unbind": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Tracing.end cdp.Tracing.end": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Tracing.getCategories cdp.Tracing.getCategories": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Tracing.getTrackEventDescriptor cdp.Tracing.getTrackEventDescriptor": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Tracing.recordClockSyncMarker cdp.Tracing.recordClockSyncMarker": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Tracing.requestMemoryDump cdp.Tracing.requestMemoryDump": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /cdp/Tracing.start cdp.Tracing.start": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /credentials/{host}/release credentials.release": {
+    "description": "\n\nACCESS: each request is inspected at call time and may be refused before any approval is sought; otherwise it requires interactive user approval; clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything. Needs the owner's approval, so send it in its own execute call. ref and version must be exactly what GET /credentials/{host} returned.",
+    "summary": " [ACCESS: conditional + approval]"
+  }
+}

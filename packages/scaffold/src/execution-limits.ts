@@ -29,6 +29,7 @@
 export const DEFAULT_EXECUTE_HOST_TIMEOUT_MS = 75_000;
 export const DEFAULT_EXECUTE_MAX_UPSTREAM_CALLS = 1_000;
 export const DEFAULT_EXECUTE_MAX_DENIED_CALLS = 32;
+export const DEFAULT_EXECUTE_MAX_APPROVAL_REQUESTS = 1;
 
 export interface ExecutionLimits {
   hostTimeoutMs: number;
@@ -37,6 +38,10 @@ export interface ExecutionLimits {
    *  falls back to DEFAULT_EXECUTE_MAX_DENIED_CALLS. readExecutionLimits
    *  always sets it. */
   maxDeniedCalls?: number;
+  /** Approvals one run may create (plan Behaviour 13). Optional for
+   *  hand-built limits; the factory falls back to
+   *  DEFAULT_EXECUTE_MAX_APPROVAL_REQUESTS. readExecutionLimits always sets it. */
+  maxApprovalRequests?: number;
 }
 
 /** Positive-integer env var, falling back when unset/empty. Deliberately a
@@ -57,7 +62,7 @@ function parsePositiveIntVar(
 }
 
 /** Reads EXECUTE_HOST_TIMEOUT_MS / EXECUTE_MAX_UPSTREAM_CALLS /
- *  EXECUTE_MAX_DENIED_CALLS; unset or "" →
+ *  EXECUTE_MAX_DENIED_CALLS / EXECUTE_MAX_APPROVAL_REQUESTS; unset or "" →
  *  default; anything that is not a positive integer throws (same contract as
  *  config.ts's positive-integer vars). */
 export function readExecutionLimits(env: Record<string, unknown>): ExecutionLimits {
@@ -72,6 +77,11 @@ export function readExecutionLimits(env: Record<string, unknown>): ExecutionLimi
       env,
       "EXECUTE_MAX_DENIED_CALLS",
       DEFAULT_EXECUTE_MAX_DENIED_CALLS,
+    ),
+    maxApprovalRequests: parsePositiveIntVar(
+      env,
+      "EXECUTE_MAX_APPROVAL_REQUESTS",
+      DEFAULT_EXECUTE_MAX_APPROVAL_REQUESTS,
     ),
   };
 }

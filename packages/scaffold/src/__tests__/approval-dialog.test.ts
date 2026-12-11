@@ -28,7 +28,13 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { handleUpstreamRequest, type UpstreamCtx } from "../request-handler";
 import { getOrRefreshAccessToken } from "../refresh";
-import { composeDialogMessage, sanitiseDialogText, CONFIRM_SCHEMA } from "../elicit";
+import {
+  composeDialogMessage,
+  elicitationRefusal,
+  MAX_COMBINING_RUN,
+  sanitiseDialogText,
+  CONFIRM_SCHEMA,
+} from "../elicit";
 import type { OpenApiSpec } from "@local/spec-loaders-google-discovery";
 import type { ElicitRenderer, SurfaceReview } from "@local/shared";
 
@@ -111,6 +117,29 @@ describe("composeDialogMessage", () => {
       "Attachments: report.pdf (12 bytes)",
       TRAILER,
     ].join("\n"));
+  });
+
+  it("a grouped item (papers-please item-group grammar) shows as \"<key>\" — \"<text>\", not as the raw grammar", () => {
+    const msg = composeDialogMessage({
+      headline: "H",
+      method: "POST",
+      path: "/x",
+      facts: {},
+      items: [
+        'group:"jane@corp.example" Re: contract — 2025-11-05',
+        // A key that holds the separator stays inside its own quotes.
+        'group:"bank — Your statement — 2025-11-04" Weekly - deals — 2025-11-03',
+        // Ungrouped items, and lookalikes that do not parse, are shown as before.
+        "plain — item",
+        "group:'x' y",
+      ],
+    });
+    expect(msg.split("\n").slice(1, 5)).toEqual([
+      '1. "jane@corp.example" — "Re: contract — 2025-11-05"',
+      '2. "bank — Your statement — 2025-11-04" — "Weekly - deals — 2025-11-03"',
+      '3. "plain — item"',
+      `4. "group:'x' y"`,
+    ]);
   });
 
   it("omits empty lines (no query, no facts, no attachments, empty headline)", () => {
@@ -601,5 +630,66 @@ describe("D-1 approval dialog through handleUpstreamRequest", () => {
     expect(elicitInput).not.toHaveBeenCalled();
     expect(h.fetchSpy).not.toHaveBeenCalled();
     expect(h.audit().at(-1)).toMatchObject({ elicitationOutcome: "unsupported" });
+  });
+});
+
+// Review of the bulk-delete dialog (Low 2): stacked combining marks ("Zalgo")
+// in an upstream string rendered above and below its line and smeared the
+// neighbouring ones. Runs are capped; ordinary accented text is untouched.
+describe("sanitiseDialogText caps runs of combining marks", () => {
+  const MARK = "́";
+
+  it(`keeps a run of up to ${MAX_COMBINING_RUN} marks`, () => {
+    const text = `a${MARK.repeat(MAX_COMBINING_RUN)}b`;
+    expect(sanitiseDialogText(text, 100)).toBe(text);
+  });
+
+  it("cuts a longer run down to the cap, whatever marks it mixes", () => {
+    const zalgo = `x${"҉̖ͯ".repeat(40)}y`;
+    const out = sanitiseDialogText(zalgo, 400);
+    expect(Array.from(out)).toHaveLength(2 + MAX_COMBINING_RUN);
+    expect(out.startsWith("x")).toBe(true);
+    expect(out.endsWith("y")).toBe(true);
+  });
+
+  it("caps each run on its own", () => {
+    const out = sanitiseDialogText(`a${MARK.repeat(10)}b${MARK.repeat(10)}`, 100);
+    expect(out).toBe(`a${MARK.repeat(MAX_COMBINING_RUN)}b${MARK.repeat(MAX_COMBINING_RUN)}`);
+  });
+
+  it("leaves decomposed Vietnamese and Thai as they are", () => {
+    const viet = "Tiếng Việt";
+    const thai = "ที่นี่ น้ำ";
+    expect(sanitiseDialogText(viet, 100)).toBe(viet);
+    expect(sanitiseDialogText(thai, 100)).toBe(thai);
+  });
+
+  it("a dialog item is capped the same way", () => {
+    const message = composeDialogMessage({
+      headline: "h",
+      method: "POST",
+      path: "/p",
+      facts: {},
+      items: [`x${MARK.repeat(50)}`],
+    });
+    expect(message.split("\n")).toContain(`1. ${JSON.stringify(`x${MARK.repeat(MAX_COMBINING_RUN)}`)}`);
+  });
+});
+
+describe("elicitationRefusal", () => {
+  const caps = () => ({ elicitation: {} });
+
+  it("undefined for a client that can be asked", () => {
+    expect(elicitationRefusal({ server: { getClientCapabilities: caps, elicitInput: async () => ({}) } })).toBeUndefined();
+  });
+
+  it("unsupported when the client does not advertise elicitation, whatever else it has", () => {
+    expect(elicitationRefusal({ server: { getClientCapabilities: () => ({}), elicitInput: async () => ({}) } })).toBe("unsupported");
+    expect(elicitationRefusal({})).toBe("unsupported");
+  });
+
+  it("transport-error when it advertises elicitation but there is no way to ask", () => {
+    expect(elicitationRefusal({ server: { getClientCapabilities: caps } })).toBe("transport-error");
+    expect(elicitationRefusal({ server: { getClientCapabilities: caps, elicitInput: "yes" } } as never)).toBe("transport-error");
   });
 });

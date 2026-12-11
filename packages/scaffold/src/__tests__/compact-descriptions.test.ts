@@ -96,12 +96,13 @@ const opticalLike: ApiProvider = {
 
 // Same pairing init() and the shared battery use: the advertised section list
 // is the docs builder's actual output for the same provider/staging pairing.
-function sectionsFor(provider: ApiProvider, stagingEnabled: boolean): string[] {
+function sectionsFor(provider: ApiProvider, stagingEnabled: boolean, approvalsEnabled = false): string[] {
   return Object.keys(
     buildProviderDocs(
       provider,
       stagingEnabled,
-      annotateSpecWithSurfaceReview(provider.spec as never, provider.surfaceReview),
+      annotateSpecWithSurfaceReview(provider.spec as never, provider.surfaceReview, { approvalsEnabled }),
+      approvalsEnabled,
     ).sections,
   );
 }
@@ -200,11 +201,21 @@ describe("buildCompactExecuteDescription", () => {
 
   it("names every applicable docs section when all optional conditions are on", () => {
     // worstCaseLike sets staging + attachmentHint + downloadHint + readRateLimit
-    // + executeHint, so every DOC_SECTIONS entry is applicable.
-    const desc = buildCompactExecuteDescription(worstCaseLike, true, sectionsFor(worstCaseLike, true));
+    // + executeHint, and the APPROVALS binding flag is on, so every
+    // DOC_SECTIONS entry is applicable.
+    const desc = buildCompactExecuteDescription(worstCaseLike, true, sectionsFor(worstCaseLike, true, true), true);
     for (const section of DOC_SECTIONS) {
       expect(desc).toContain(section);
     }
+  });
+
+  it("without the APPROVALS binding flag, names every other section and not `approvals`", () => {
+    const desc = buildCompactExecuteDescription(worstCaseLike, true, sectionsFor(worstCaseLike, true));
+    for (const section of DOC_SECTIONS) {
+      if (section === "approvals") continue;
+      expect(desc).toContain(section);
+    }
+    expect(desc).not.toContain("approvals");
   });
 
   it("omits sections whose condition is off (optical: no staging, no hints)", () => {

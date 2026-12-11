@@ -18,7 +18,7 @@ describe("optical surface-review entries", () => {
     "regenerateCalendarFeedSecret",
     "whoami", "getContexts", "getLatestProposedPlan", "replanNow",
     "listPendingPlans",
-    "getBookingPage", "updateBookingPage", "listBookings",
+    "getBookingPage", "updateBookingPage", "listBookings", "cancelBooking",
     "createMeetingPoll", "getMeetingPoll", "nudgeMeetingPoll",
     "cancelMeetingPoll", "resolveMeetingPoll", "updateMeetingPoll",
     "getWeights", "updateWeights", "resetWeights",
@@ -28,6 +28,7 @@ describe("optical surface-review entries", () => {
     "deleteAccount",
     "listActAs",
     "findMeetingTime", "bookMeetingTime",
+    "cancelMeeting",
   ];
 
   // getCalendarAccessToken mints the caller's raw Google credential and needs a
@@ -36,12 +37,12 @@ describe("optical surface-review entries", () => {
   // (X-Goog-Channel-Token auth, "Not for end-user clients") — denied.
   const EXPECTED_DENY_OPS = ["getCalendarAccessToken", "googleCalendarWebhook"];
 
-  it("all 51 expected allow operationIds are present in the surface review", () => {
+  it("all 53 expected allow operationIds are present in the surface review", () => {
     const missing = EXPECTED_ALLOW_OPS.filter((id) => surfaceReview[id] === undefined);
     expect(missing).toEqual([]);
   });
 
-  it("all 51 expected allow operationIds are categorised `allow`", () => {
+  it("all 53 expected allow operationIds are categorised `allow`", () => {
     const notAllow = EXPECTED_ALLOW_OPS
       .filter((id) => surfaceReview[id])
       .filter((id) => surfaceReview[id]!.decision !== "allow")

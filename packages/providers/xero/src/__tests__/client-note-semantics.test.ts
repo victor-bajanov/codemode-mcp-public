@@ -545,3 +545,210 @@ describe("the journals scope note names the right endpoint", () => {
     }
   });
 });
+
+// Plan 2026-12-03-xero-approve-and-pay §4.1, card C: the updateInvoice note
+// advertises a status-only approval; the two create notes do not.
+describe("the invoice approval the updateInvoice note advertises is what its inspector and hook do", () => {
+  const UPDATE = "xero.accounting.updateInvoice";
+  const PATH_ID = "6d5c1b0e-1111-4222-8333-944455556666";
+  const pathParams = { InvoiceID: PATH_ID };
+  const stored = (status: string): UpstreamLookupResult => ({
+    status: 200,
+    body: {
+      Invoices: [
+        {
+          InvoiceID: PATH_ID, Status: status, Type: "ACCREC", InvoiceNumber: "INV-1", CurrencyCode: "AUD",
+          UpdatedDateUTC: "/Date(1796083200000+0000)/",
+        },
+      ],
+    },
+  });
+
+  it("a status-only AUTHORISED body (flat or the one item in Invoices) asks for approval", () => {
+    for (const body of [
+      { Status: "AUTHORISED" },
+      { Invoices: [{ Status: "AUTHORISED" }] },
+      { Invoices: [{ Status: "AUTHORISED", InvoiceID: PATH_ID }] },
+    ]) {
+      const r = run(UPDATE, { body, pathParams });
+      expect(r.decision, JSON.stringify(body)).toBe("elicit");
+      expect(r.reason, JSON.stringify(body)).toBe("invoice-approve");
+    }
+    expect(noteOf(UPDATE)).toContain('send only `Status: "AUTHORISED"`');
+    expect(noteOf(UPDATE)).toMatch(/optionally with the path's `InvoiceID`/);
+  });
+
+  it("any other field beside Status AUTHORISED is denied, and the note says edit then authorise in a separate call", () => {
+    for (const [key, value] of [
+      ["LineItems", []], ["Contact", { ContactID: "c-1" }], ["Reference", "r"], ["DueDate", "2026-12-31"],
+      ["SentToContact", false], ["InvoiceNumber", "INV-1"], ["Type", "ACCREC"],
+    ] as const) {
+      const r = run(UPDATE, { body: { Status: "AUTHORISED", [key]: value }, pathParams });
+      expect(r.decision, key).toBe("deny");
+      expect(r.reason, key).toBe("invoice-approve-extra-fields");
+    }
+    expect(noteOf(UPDATE)).toMatch(/Any other field beside `Status: "AUTHORISED"` is denied/);
+    expect(noteOf(UPDATE)).toContain("separate call");
+  });
+
+  it("the hook reads the stored invoice first and asks only for a stored DRAFT or SUBMITTED invoice", async () => {
+    for (const status of ALL_STATUSES) {
+      const { result, paths } = await runHook(UPDATE, { body: { Status: "AUTHORISED" }, pathParams }, stored(status));
+      expect(paths, status).toEqual([`/api.xro/2.0/Invoices/${PATH_ID}`]);
+      const draft = status === "DRAFT" || status === "SUBMITTED";
+      expect(result.decision, status).toBe(draft ? "elicit" : "deny");
+      if (!draft) expect(result.reason, status).toBe("invoice-approve-not-draft-upstream");
+    }
+    expect(noteOf(UPDATE)).toMatch(/stored invoice is read first and must be DRAFT or SUBMITTED/);
+  });
+
+  // Plan §10: the post-write check the note advertises is the entry's hook.
+  it("after an approved authorise the invoice is read once more; a change, a wrong status or a failed read adds `warnings` and the call still succeeds", async () => {
+    const note = noteOf(UPDATE);
+    expect(note).toContain("read once more");
+    expect(note).toContain("`warnings`");
+    expect(note).toMatch(/still succeeds/);
+    expect(note).toMatch(/void it there/);
+    expect(note).toMatch(/not voided automatically/);
+    const hook = surfaceReview[UPDATE]!.afterApprovedWrite!;
+    const req = { body: { Status: "AUTHORISED" }, pathParams };
+    const raised = await runHook(UPDATE, req, stored("DRAFT"));
+    const approved = { items: raised.result.items ?? [] };
+    const answer = (over: Record<string, unknown>): UpstreamLookup => {
+      const s = stored("AUTHORISED");
+      Object.assign((s.body as { Invoices: Array<Record<string, unknown>> }).Invoices[0]!, over);
+      return { get: async () => s };
+    };
+    expect(await hook(req, approved, answer({}))).toBeUndefined();
+    expect((await hook(req, approved, answer({ Reference: "moved" })))!.warnings).toHaveLength(1);
+    expect((await hook(req, approved, answer({ Status: "DRAFT" })))!.warnings).toHaveLength(1);
+    const failing: UpstreamLookup = { get: async () => { throw new Error("down"); } };
+    expect((await hook(req, approved, failing))!.warnings![0]).toMatch(/could not verify/);
+  });
+
+  it("createInvoices and updateOrCreateInvoices do not mention approval, and still deny AUTHORISED", () => {
+    for (const op of ["xero.accounting.createInvoices", "xero.accounting.updateOrCreateInvoices"]) {
+      expect(noteOf(op), op).not.toMatch(/approv/i);
+      for (const body of [{ Invoices: [{ Status: "AUTHORISED" }] }, { Invoices: [{ Status: "AUTHORISED", InvoiceID: PATH_ID }] }]) {
+        const r = run(op, { body });
+        expect(r.decision, op).toBe("deny");
+        expect(r.reason, op).toBe("invoice-not-draft");
+      }
+    }
+  });
+});
+
+// Plan §2.2, §4.1: what the payment notes promise, checked against the real
+// inspectors and hooks.
+describe("payment notes state what the payment inspectors and hook do", () => {
+  const ONE = "xero.accounting.createPayment";
+  const MANY = "xero.accounting.createPayments";
+  const INV = "6d5c1b0e-1111-4222-8333-944455556666";
+  const ACCOUNT = "ac993f75-035b-433c-82e0-7b7a2d40802c";
+  const pay = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+    Invoice: { InvoiceID: INV }, Account: { AccountID: ACCOUNT }, Date: "2026-12-03", Amount: 10, ...extra,
+  });
+  const guid = (i: number) => `6d5c1b0e-1111-4222-8333-${String(i).padStart(12, "0")}`;
+
+  /** A fake lookup that answers every Invoices read with `invoices` and records each GET. */
+  function lookupOf(invoices: Array<Record<string, unknown>>) {
+    const gets: Array<{ path: string; query: Record<string, string> | undefined }> = [];
+    const lookup: UpstreamLookup = {
+      get: async (path: string, query?: Record<string, string>) => {
+        gets.push({ path, query });
+        return { status: 200, body: { Invoices: invoices } };
+      },
+    };
+    return { lookup, gets };
+  }
+
+  it("the \"1 to N\" in the createPayments note is MAX_PAYMENTS: N payments are accepted and N + 1 denied", async () => {
+    const { MAX_PAYMENTS } = await import("../payments");
+    const m = /with 1 to (\d+) payments/.exec(noteOf(MANY));
+    expect(m, "createPayments note states its cap").not.toBeNull();
+    const n = Number(m![1]);
+    expect(n).toBe(MAX_PAYMENTS);
+    const list = (k: number) => Array.from({ length: k }, (_, i) => pay({ Invoice: { InvoiceID: guid(i + 1) } }));
+    expect(run(MANY, { body: { Payments: list(n) } }).decision).toBe("allow");
+    const over = run(MANY, { body: { Payments: list(n + 1) } });
+    expect(over.decision).toBe("deny");
+    expect(over.reason).toBe("payment-too-many");
+  });
+
+  it("createPayment with a Payments list is denied, as the note says", () => {
+    const r = run(ONE, { body: { Payments: [pay()] } });
+    expect(r.decision).toBe("deny");
+    expect(r.reason).toBe("payment-use-createpayments");
+    expect(noteOf(ONE)).toMatch(/a `Payments` list is denied here; use createPayments/);
+    expect(run(ONE, { body: pay() }).decision).toBe("allow");
+  });
+
+  it("every key the notes name as denied is denied", () => {
+    const named: Array<[string, unknown, string]> = [
+      ["CreditNote", { CreditNoteID: INV }, "payment-not-invoice"],
+      ["Prepayment", { PrepaymentID: INV }, "payment-not-invoice"],
+      ["Overpayment", { OverpaymentID: INV }, "payment-not-invoice"],
+      ["CreditNoteNumber", "CN-1", "payment-not-invoice"],
+      ["InvoiceNumber", "INV-1", "payment-unknown-key"],
+      ["Code", "090", "payment-unknown-key"],
+      ["PaymentID", INV, "payment-unknown-key"],
+      ["BankAccountNumber", "062-000 1", "payment-unknown-key"],
+    ];
+    for (const op of [ONE, MANY]) {
+      for (const [key, value, reason] of named) {
+        expect(noteOf(op), `${op} ${key}`).toContain(`\`${key}\``);
+        const p = pay({ [key]: value });
+        const r = run(op, { body: op === ONE ? p : { Payments: [p] } });
+        expect(r.decision, `${op} ${key}`).toBe("deny");
+        expect(r.reason, `${op} ${key}`).toBe(reason);
+      }
+    }
+  });
+
+  it("Status may only be AUTHORISED and IsReconciled may only be false, as the notes say", () => {
+    for (const op of [ONE, MANY]) {
+      const call = (p: Record<string, unknown>) => run(op, { body: op === ONE ? p : { Payments: [p] } });
+      expect(call(pay({ Status: "AUTHORISED" })).decision, op).toBe("allow");
+      for (const status of ALL_STATUSES.filter((s) => s !== "AUTHORISED")) {
+        expect(call(pay({ Status: status })).decision, `${op} ${status}`).toBe("deny");
+      }
+      expect(call(pay({ IsReconciled: false })).decision, op).toBe("allow");
+      expect(call(pay({ IsReconciled: true })).reason, op).toBe("payment-reconciled");
+      expect(noteOf(op), op).toMatch(/`Status` may only be "AUTHORISED"/);
+      expect(noteOf(op), op).toMatch(/`IsReconciled` may only be false/);
+    }
+  });
+
+  it("naming one invoice by both InvoiceID and InvoiceNumber is denied (\"not both\")", () => {
+    for (const op of [ONE, MANY]) {
+      const p = pay({ Invoice: { InvoiceID: INV, InvoiceNumber: "INV-1" } });
+      const r = run(op, { body: op === ONE ? p : { Payments: [p] } });
+      expect(r.reason, op).toBe("payment-bad-invoice");
+      expect(noteOf(op), op).toMatch(/`InvoiceNumber` \(not both\)/);
+    }
+  });
+
+  it("the hook reads the invoices before approval (at most 2 reads) and denies an unfound invoice", async () => {
+    for (const op of [ONE, MANY]) {
+      const p = pay({ Invoice: { InvoiceNumber: "INV-1" } });
+      const body = op === ONE ? p : { Payments: [pay(), p] };
+      const entry = surfaceReview[op]!;
+      const found = lookupOf([
+        { InvoiceID: INV, InvoiceNumber: "INV-0", AmountDue: 10, Status: "AUTHORISED", CurrencyCode: "AUD", Contact: { Name: "A" } },
+        { InvoiceID: guid(9), InvoiceNumber: "INV-1", AmountDue: 10, Status: "AUTHORISED", CurrencyCode: "AUD", Contact: { Name: "B" } },
+      ]);
+      const ok = await entry.inspectUpstream!({ body }, found.lookup);
+      expect(ok.decision, op).toBe("elicit");
+      expect(found.gets.length, op).toBeGreaterThan(0);
+      expect(found.gets.length, op).toBeLessThanOrEqual(2);
+      for (const g of found.gets) expect(g.path, op).toBe("/api.xro/2.0/Invoices");
+
+      const missing = lookupOf([]);
+      const r = await entry.inspectUpstream!({ body }, missing.lookup);
+      expect(r.decision, op).toBe("deny");
+      expect(r.reason, op).toBe("payment-invoice-not-found");
+      expect(noteOf(op), op).toMatch(/read from Xero before approval is sought \(at most 2 reads\)/);
+      expect(noteOf(op), op).toMatch(/cannot be read or found[^.]*is denied/);
+    }
+  });
+});

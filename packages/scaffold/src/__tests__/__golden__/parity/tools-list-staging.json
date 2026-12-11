@@ -1,0 +1,103 @@
+[
+  {
+    "name": "search",
+    "description": "Search this API's OpenAPI spec by running JavaScript against it. Your code MUST be an async arrow function; it receives the spec via `codemode.spec()` and returns whatever JSON you want back.\n\nExample — list every operationId:\n  async () => { const s = await codemode.spec();\n    return Object.values(s.paths).flatMap(i => Object.values(i).map(o => o.operationId).filter(Boolean)); }\n\nResults are truncated at 24,000 chars; the `--- TRUNCATED ---` footer does NOT say what was cut — narrow your query and re-run rather than guessing. For a scan-ids-then-drill strategy sized to this spec, call the `docs` tool with section \"search-strategy\".",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "JavaScript async arrow function to search the spec"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "execute",
+    "description": "IMPORTANT: this description may be truncated in your client — this may be all you ever see. Call the `docs` tool (no args, or a section name below) before your first request.\n\n## Response envelope\ncodemode.request() never throws on non-2xx; it resolves to:\n  { success: boolean, status: number, result: unknown, errors: {code,message}[] }\nCheck `.success` first — the payload is ALWAYS under `.result`, never top-level.\n  const r = await codemode.request({ method: \"GET\", path: \"/...\" });\n  if (!r.success) throw new Error(`HTTP ${r.status}: ${r.errors[0]?.message}`);\n  return r.result;\n\n## codemode.request(options) — complete field list (nothing else exists)\nmethod, path, query, body, contentType, rawBody, headers, bodyBase64, multipart, composed, returnAs.\nBinary body: bodyBase64, multipart or composed (staged file) — raw Uint8Array/ArrayBuffer in body throws. Full reference: docs \"request-options\".\n\n## Attachments & downloads\nUpload TO upstream: `register_file_handle` first, then `composed` — never inline bytes. Download FROM upstream: use `returnAs: \"stage\"` or the __stagingHost capability. Details: docs \"staging\".\n\n## Availability\nA restricted op says so in its own `description` via an `ACCESS: ` line (plus a short `[ACCESS: …]` tag in `summary` if one exists). No marker = plainly available. Docs: \"access\".\n\n## Full docs: call `docs`. Sections: overview, envelope, request-options, staging, attachments, search-strategy, access, body-modes.\n",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "JavaScript async arrow function to execute"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "docs",
+    "description": "Full reference for this server. The search/execute tool descriptions are compact summaries (and may be truncated by your client) — read this BEFORE your first execute() call. No arguments returns the complete document; pass `section` for one part.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "section": {
+          "type": "string",
+          "enum": [
+            "overview",
+            "envelope",
+            "request-options",
+            "staging",
+            "attachments",
+            "search-strategy",
+            "access",
+            "body-modes"
+          ]
+        }
+      },
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "anthropic/alwaysLoad": true,
+      "anthropic/maxResultSizeChars": 100000
+    }
+  },
+  {
+    "name": "register_file_handle",
+    "description": "Use this to upload/send a file TO the upstream API — never for downloads; downloads never use this tool (the download modes are in the `docs` tool, section \"staging\").\n\n1. Call this tool → { upload_url, token, file_handle, upload_ttl_seconds, fetch_ttl_seconds }.\n2. POST the file bytes to upload_url with `Authorization: Bearer <token>`, out-of-band — your host does this, not execute(). Must happen within upload_ttl_seconds; a 204 confirms the upload.\n3. Inside execute(), send it by reference — `composed: { segments: [{ staged: { file_handle, token }, encoding }] }` or a multipart part's `staged` — usable for fetch_ttl_seconds after upload. `__stagingHost.getFile` only reads small files (≤ 8 MiB) into execute().\n\nFor this provider's exact Step-3 forwarding snippet, call the `docs` tool with section \"attachments\".",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "content_type": {
+          "description": "MIME type of the file you intend to upload (optional hint; enforced on upload if provided).",
+          "type": "string"
+        },
+        "expected_byte_len": {
+          "description": "Expected size in bytes (optional hint).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "filename": {
+          "description": "Original filename (optional, retained as metadata; max 255 characters).",
+          "type": "string",
+          "maxLength": 255
+        }
+      },
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  }
+]

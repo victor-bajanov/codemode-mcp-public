@@ -425,5 +425,7 @@ describe("the stored-event read targets the written resource", () => {
     expect(get.search).toBe("");
     expect(decodeURIComponent(patch.pathname.split("/")[4]!)).toBe(HOLIDAY);
     expect(decodeURIComponent(patch.pathname.split("/")[6]!)).toBe(EVENT_ID);
-  });
+    // Cold import of the scaffold and the Gmail provider: timed out at
+    // vitest's 5 s default under full `pnpm test` load.
+  }, 30_000);
 });

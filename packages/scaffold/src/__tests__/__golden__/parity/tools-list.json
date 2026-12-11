@@ -1,0 +1,73 @@
+[
+  {
+    "name": "search",
+    "description": "Search this API's OpenAPI spec by running JavaScript against it. Your code MUST be an async arrow function; it receives the spec via `codemode.spec()` and returns whatever JSON you want back.\n\nExample — list every operationId:\n  async () => { const s = await codemode.spec();\n    return Object.values(s.paths).flatMap(i => Object.values(i).map(o => o.operationId).filter(Boolean)); }\n\nResults are truncated at 24,000 chars; the `--- TRUNCATED ---` footer does NOT say what was cut — narrow your query and re-run rather than guessing. For a scan-ids-then-drill strategy sized to this spec, call the `docs` tool with section \"search-strategy\".",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "JavaScript async arrow function to search the spec"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "execute",
+    "description": "IMPORTANT: this description may be truncated in your client — this may be all you ever see. Call the `docs` tool (no args, or a section name below) before your first request.\n\n## Response envelope\ncodemode.request() never throws on non-2xx; it resolves to:\n  { success: boolean, status: number, result: unknown, errors: {code,message}[] }\nCheck `.success` first — the payload is ALWAYS under `.result`, never top-level.\n  const r = await codemode.request({ method: \"GET\", path: \"/...\" });\n  if (!r.success) throw new Error(`HTTP ${r.status}: ${r.errors[0]?.message}`);\n  return r.result;\n\n## codemode.request(options) — complete field list (nothing else exists)\nmethod, path, query, body, contentType, rawBody, headers, bodyBase64, multipart, composed, returnAs (both need staging; disabled here).\nBinary body: use bodyBase64 or multipart — a raw Uint8Array/ArrayBuffer in body throws. Full reference: docs \"request-options\".\n\n## Availability\nA restricted op says so in its own `description` via an `ACCESS: ` line (plus a short `[ACCESS: …]` tag in `summary` if one exists). No marker = plainly available. Docs: \"access\".\n\n## Full docs: call `docs`. Sections: overview, envelope, request-options, search-strategy, access, body-modes.\n",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "JavaScript async arrow function to execute"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "docs",
+    "description": "Full reference for this server. The search/execute tool descriptions are compact summaries (and may be truncated by your client) — read this BEFORE your first execute() call. No arguments returns the complete document; pass `section` for one part.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "section": {
+          "type": "string",
+          "enum": [
+            "overview",
+            "envelope",
+            "request-options",
+            "search-strategy",
+            "access",
+            "body-modes"
+          ]
+        }
+      },
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "anthropic/alwaysLoad": true,
+      "anthropic/maxResultSizeChars": 100000
+    }
+  }
+]

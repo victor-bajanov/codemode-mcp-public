@@ -70,17 +70,76 @@ describe("xero elicit-renderers — financial_legal: createBatchPayment", () => 
     ],
   };
 
-  it("summarises the real BatchPayments[].Payments[] shape", () => {
+  const ASSUMED = "AUD (assumed: no invoice could be read)";
+
+  it("summarises the real BatchPayments[].Payments[] shape in the §2.4 order (no hook summary)", () => {
     const out = r(input({ operationId: op, method: "PUT", body: realBatch }));
     expect(out.headline).toBe(`Confirm Xero financial op (${op})`);
-    expect(out.facts).toEqual({
-      batches: 1,
-      payments: 2,
-      total: 185000,
-      accounts: "acct-operating",
-      bankAccounts: "062-000 13371337",
-      targets: "Invoice inv-1, Invoice inv-2",
-    });
+    expect(Object.entries(out.facts)).toEqual([
+      ["total", 185000],
+      ["payments", 2],
+      ["bankAccounts", "062-000 13371337"],
+      ["payeesUnknown", 2],
+      ["currency", ASSUMED],
+      ["date", "2026-11-10"],
+      ["reference", "Nov supplier run"],
+      ["accounts", "acct-operating"],
+      ["batches", 1],
+      ["targets", "Invoice inv-1, Invoice inv-2"],
+    ]);
+  });
+
+  it("takes currency, payeesUnknown and nonAudInvoices from the hook's summary; zero counts are not shown", () => {
+    const read = r(input({
+      operationId: op,
+      body: realBatch,
+      inspectorSummary: { currency: "AUD (from the invoices' currency)", payeesUnknown: 0, nonAudInvoices: 0 },
+    }));
+    expect(Object.keys(read.facts)).toEqual([
+      "total", "payments", "bankAccounts", "currency", "date", "reference", "accounts", "batches", "targets",
+    ]);
+    expect(read.facts.currency).toBe("AUD (from the invoices' currency)");
+
+    const mixed = r(input({
+      operationId: op,
+      body: { ...realBatch, Decoy: 1 },
+      inspectorSummary: { currency: "AUD, USD (from the invoices' currency)", payeesUnknown: 1, nonAudInvoices: 1 },
+    }));
+    expect(Object.entries(mixed.facts).slice(0, 7)).toEqual([
+      ["total", 185000],
+      ["payments", 2],
+      ["bankAccounts", "062-000 13371337"],
+      ["unexpectedKeys", "Decoy"],
+      ["nonAudInvoices", 1],
+      ["payeesUnknown", 1],
+      ["currency", "AUD, USD (from the invoices' currency)"],
+    ]);
+  });
+
+  it("shows only its own facts: other summary keys, or a summary value of the wrong type, are not shown", () => {
+    const out = r(input({
+      operationId: op,
+      body: realBatch,
+      inspectorSummary: { currency: 5, payeesUnknown: "many", decoy: "FORGED", total: 1 },
+    }));
+    expect(out.facts.currency).toBe(ASSUMED);
+    expect(out.facts.payeesUnknown).toBe(2);
+    expect(out.facts.total).toBe(185000);
+    expect(JSON.stringify(out.facts)).not.toContain("FORGED");
+  });
+
+  it("date is each batch's Date, else DateString, as sent; reference is each batch's Reference", () => {
+    const body = {
+      BatchPayments: [
+        { Date: "2026-11-10", DateString: "ignored", Reference: "run A", Payments: [{ Amount: 1 }] },
+        { DateString: "2026-11-11T00:00:00", Reference: "run B", Payments: [{ Amount: 1 }] },
+        { Date: "2026-11-10", Payments: [{ Amount: 1 }] },
+      ],
+    };
+    const out = r(input({ operationId: op, body }));
+    expect(out.facts.date).toBe("2026-11-10, 2026-11-11T00:00:00");
+    expect(out.facts.reference).toBe("run A, run B");
+    expect(JSON.stringify(out.facts)).not.toContain("ignored");
   });
 
   it("lists at most three distinct values with a (+N) suffix", () => {
@@ -99,6 +158,77 @@ describe("xero elicit-renderers — financial_legal: createBatchPayment", () => 
       bankAccounts: "bank-1, bank-2, bank-3 (+1)",
       targets: "Invoice inv-1, Invoice inv-2, Invoice inv-3 (+1)",
     });
+  });
+
+  it("bankAccounts: each account is cleaned and trimmed before it is cut, so padding cannot hide its digits (S1 review F2)", () => {
+    const pay = (bank: string) => ({ Invoice: { InvoiceID: "inv-1" }, BankAccountNumber: bank, Amount: 1 });
+    const zw = "​".repeat(56);
+    const body = { BatchPayments: [{ Payments: [pay(`${zw}999-999 66666666`), pay(`   ‮062-000 1\t`), pay("\uD800062-000 2")] }] };
+    expect(r(input({ operationId: op, body })).facts.bankAccounts).toBe("999-999 66666666, 062-000 1, 062-000 2");
+    // distinct after cleaning; an account that cleans to nothing is not listed
+    const same = { BatchPayments: [{ Payments: [pay("062-000 1"), pay(" 062-000 1​"), pay("​ \t")] }] };
+    expect(r(input({ operationId: op, body: same })).facts.bankAccounts).toBe("062-000 1");
+  });
+
+  describe("bankAccountsNotShown: the accounts the fact does not show in full when there are no rows (S1 review F1)", () => {
+    const pay = (bank: string) => ({ Invoice: { InvoiceID: "inv-1" }, BankAccountNumber: bank, Amount: 1 });
+    const HOOK = { currency: "AUD (from the invoices' currency)", payeesUnknown: 0, nonAudInvoices: 0 };
+    const accounts = ["062-000 11111111", "062-000 22222222", "062-000 33333333", "999-999 66666666", "999-999 77777777"];
+    const many = (n: number) => Array.from({ length: n }, (_, i) => pay(accounts[i % accounts.length]!));
+
+    it("more than 25 payments (no items): the count of distinct accounts behind (+N), right after bankAccounts", () => {
+      const out = r(input({ operationId: op, body: { BatchPayments: [{ Payments: many(26) }] }, inspectorSummary: { ...HOOK, payeesUnknown: 26, currency: "AUD (assumed: no invoice could be read)" } }));
+      expect(Object.keys(out.facts).slice(0, 4)).toEqual(["total", "payments", "bankAccounts", "bankAccountsNotShown"]);
+      expect(out.facts.bankAccounts).toBe("062-000 11111111, 062-000 22222222, 062-000 33333333 (+2)");
+      expect(out.facts.bankAccountsNotShown).toBe(2);
+    });
+
+    it("no hook summary (no items): the same count; a listed account that was cut counts too", () => {
+      const out = r(input({ operationId: op, body: { BatchPayments: [{ Payments: [pay("1".repeat(80)), ...many(5)] }] } }));
+      // 6 distinct: 3 behind (+3), and the first one cut
+      expect(out.facts.bankAccountsNotShown).toBe(4);
+    });
+
+    it("every account shown in full, or 25 or fewer payments with the hook (rows show each account): no fact", () => {
+      expect(r(input({ operationId: op, body: { BatchPayments: [{ Payments: many(3) }] } })).facts).not.toHaveProperty("bankAccountsNotShown");
+      const rows = r(input({ operationId: op, body: { BatchPayments: [{ Payments: [pay("1".repeat(80)), ...many(5)] }] }, inspectorSummary: HOOK }));
+      expect(rows.facts).not.toHaveProperty("bankAccountsNotShown");
+    });
+
+    it("worst case without items: every warning and bankAccountsNotShown fit the 8-fact window (payeesUnknown is 9th; the page derives it)", () => {
+      const payments: unknown[] = Array.from({ length: 30 }, (_, i) => ({
+        Invoice: { InvoiceID: `inv-${i}` }, BankAccountNumber: `bank-${i}`, Amount: i === 0 ? -1 : 1,
+      }));
+      payments.push("x", { Amount: 1, amount: 2 });
+      const keys = Object.keys(r(input({ operationId: op, body: { BatchPayments: [{ Payments: payments }], Decoy: 1 } })).facts);
+      expect(keys.slice(0, 9)).toEqual([
+        "total", "payments", "bankAccounts", "bankAccountsNotShown", "nonPositiveAmounts", "shape", "unexpectedKeys", "ambiguousKeys",
+        "payeesUnknown",
+      ]);
+    });
+  });
+
+  it("bankAccounts: a long account is cut, so it cannot push later accounts or the (+N) out of the 200-unit value (finding S1)", () => {
+    const pay = (bank: string) => ({ Invoice: { InvoiceID: "inv-1" }, BankAccountNumber: bank, Amount: 1 });
+    const long = "1".repeat(200);
+    const body = { BatchPayments: [{ Payments: [long, "062-000 2", "062-000 3", "999-999 666"].map(pay) }] };
+    const out = r(input({ operationId: op, body }));
+    const v = out.facts.bankAccounts as string;
+    expect(v).toBe(`${"1".repeat(56)}…, 062-000 2, 062-000 3 (+1)`);
+    expect(v.length).toBeLessThanOrEqual(200);
+    // worst case: three accounts at any length (astral too) and a large count stay within 200 units
+    const astral = "💸".repeat(5000);
+    const many = { BatchPayments: [{ Payments: [astral, `${astral}a`, `${astral}b`, ...Array.from({ length: 99_999 }, (_, i) => `b-${i}`)].map(pay) }] };
+    const w = r(input({ operationId: op, body: many })).facts.bankAccounts as string;
+    expect(w.length).toBeLessThanOrEqual(200);
+    expect(w.endsWith(" (+99999)")).toBe(true);
+    // never splits a surrogate pair
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(w)).toBe(false);
+    // two accounts sharing a long prefix stay two (distinct before the cut)
+    const twin = { BatchPayments: [{ Payments: [`${long}1`, `${long}2`].map(pay) }] };
+    expect(r(input({ operationId: op, body: twin })).facts.bankAccounts).toBe(`${"1".repeat(56)}…, ${"1".repeat(56)}…`);
+    // a short account is shown as sent
+    expect(r(input({ operationId: op, body: { BatchPayments: [{ Payments: [pay("062-000 12345678")] }] } })).facts.bankAccounts).toBe("062-000 12345678");
   });
 
   it("total is 'not numeric' when any Amount is missing or not a finite number", () => {
@@ -191,10 +321,32 @@ describe("xero elicit-renderers — financial_legal: createBatchPayment", () => 
     };
     const out = r(input({ operationId: op, body }));
     expect(out.facts.accounts).toBeUndefined();
-    expect(out.facts.targets).toBeUndefined();
+    expect(out.facts.targets).toBe("Invoice (unreadable)");
     expect(out.facts.ambiguousKeys).toBe("AccountID, InvoiceID");
     expect(JSON.stringify(out.facts)).not.toContain("090");
     expect(JSON.stringify(out.facts)).not.toContain("INV-DECOY");
+  });
+
+  it("a named but unreadable target: a shape reason and '(unreadable)' in targets, the total stays numeric (code review #1)", () => {
+    const body = { BatchPayments: [{ Payments: [{ Invoice: { InvoiceID: null, InvoiceNumber: "INV-9" }, Amount: 5000 }] }] };
+    const out = r(input({ operationId: op, body }));
+    expect(out.facts.total).toBe(5000);
+    expect(out.facts.shape).toBe("a payment's Invoice id or number cannot be read");
+    expect(out.facts.targets).toBe("Invoice (unreadable)");
+  });
+
+  it("with items, payeesUnknown stays inside the first 8 facts, ahead of currency (code review #4)", () => {
+    const payments: unknown[] = Array.from({ length: 20 }, (_, i) => ({
+      Invoice: { InvoiceID: `inv-${i}` }, BankAccountNumber: `bank-${i}`, Amount: i === 0 ? -1 : 1,
+    }));
+    payments.push("x", { Amount: 1, amount: 2 });
+    const body = { BatchPayments: [{ Payments: payments }], Decoy: 1 };
+    const summary = { currency: "AUD (assumed: no invoice could be read)", payeesUnknown: 22, nonAudInvoices: 0 };
+    const keys = Object.keys(r(input({ operationId: op, body, inspectorSummary: summary })).facts);
+    expect(keys.slice(0, 9)).toEqual([
+      "total", "payments", "bankAccounts", "nonPositiveAmounts", "shape", "unexpectedKeys", "ambiguousKeys",
+      "payeesUnknown", "currency",
+    ]);
   });
 
   it("payments against credit notes, prepayments and overpayments name their target", () => {
@@ -223,7 +375,7 @@ describe("xero elicit-renderers — financial_legal: createBatchPayment", () => 
     };
     const out = r(input({ operationId: op, body }));
     expect(out.facts).toEqual({
-      batches: 1, payments: 2, total: 10,
+      batches: 1, payments: 2, total: 10, currency: ASSUMED, payeesUnknown: 2,
       accounts: "acct-1", bankAccounts: "bank-1", targets: "Invoice inv-1, CreditNote cn-1",
     });
     expect(Object.keys(out.facts).length).toBeLessThanOrEqual(8);
@@ -240,6 +392,28 @@ describe("xero elicit-renderers — financial_legal: createBatchPayment", () => 
     const out = r(input({ operationId: op, body: { [key]: [{ Payments: [{ Amount: 99999 }] }] } }));
     expect(out.facts.total).toBe("not numeric");
     expect(out.facts.ambiguousKeys).toBe(key);
+  });
+
+  it("order (d): total, payments, payee bank accounts, then the warnings, ahead of payeesUnknown, currency, date, reference and the other lists", () => {
+    const body = {
+      BatchPayments: [{
+        Account: { AccountID: "acct-1" },
+        Date: "2026-11-10",
+        Reference: "r",
+        Payments: [
+          { Invoice: { InvoiceID: "inv-1" }, BankAccountNumber: "bank-1", Amount: -1 },
+          { Invoice: { InvoiceID: "inv-2" }, Amount: 1, amount: 2 },
+          "x",
+        ],
+      }],
+      Decoy: true,
+    };
+    const keys = Object.keys(r(input({ operationId: op, body })).facts);
+    expect(keys).toEqual([
+      "total", "payments", "bankAccounts",
+      "nonPositiveAmounts", "shape", "unexpectedKeys", "ambiguousKeys",
+      "payeesUnknown", "currency", "date", "reference", "accounts", "batches", "targets",
+    ]);
   });
 
   it("any Amount <= 0 makes the total unreadable and is counted", () => {

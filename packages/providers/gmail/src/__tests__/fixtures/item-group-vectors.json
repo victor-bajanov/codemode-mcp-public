@@ -1,0 +1,304 @@
+{
+  "description": "Item-group grammar vectors (@papers-please/contract item-group.ts). build: groupedItem(key, text) gives item, or throws papers-please: invalid_request. parse: parseGroupedItem(item) gives { key, text }, or null. Every build item also parses back to its key and text.",
+  "prefix": "group:",
+  "keyMaxUnits": 80,
+  "itemMaxUnits": 200,
+  "build": [
+    {
+      "name": "plain address",
+      "key": "alice@example.com",
+      "text": "Invoice March \u2014 2026-12-01",
+      "item": "group:\"alice@example.com\" Invoice March \u2014 2026-12-01"
+    },
+    {
+      "name": "display name and address as written",
+      "key": "Bob <bob@example.com>",
+      "text": "Re: lunch",
+      "item": "group:\"Bob <bob@example.com>\" Re: lunch"
+    },
+    {
+      "name": "key with double quotes",
+      "key": "say \"hi\"",
+      "text": "x",
+      "item": "group:\"say \\\"hi\\\"\" x"
+    },
+    {
+      "name": "key with backslash",
+      "key": "a\\b",
+      "text": "x",
+      "item": "group:\"a\\\\b\" x"
+    },
+    {
+      "name": "key that tries to close the literal and forge a text",
+      "key": "x\" y",
+      "text": "z",
+      "item": "group:\"x\\\" y\" z"
+    },
+    {
+      "name": "markup key and text stay literal",
+      "key": "<script>alert(1)</script>",
+      "text": "<b>t</b>",
+      "item": "group:\"<script>alert(1)</script>\" <b>t</b>"
+    },
+    {
+      "name": "homoglyph key (Cyrillic a)",
+      "key": "p\u0430ypal@example.com",
+      "text": "Your account",
+      "item": "group:\"p\u0430ypal@example.com\" Your account"
+    },
+    {
+      "name": "emoji key (surrogate pair)",
+      "key": "\ud83c\udf89 party",
+      "text": "Invite",
+      "item": "group:\"\ud83c\udf89 party\" Invite"
+    },
+    {
+      "name": "key of exactly 80 units",
+      "key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+      "text": "t",
+      "item": "group:\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\" t"
+    },
+    {
+      "name": "text that itself begins with a group prefix",
+      "key": "real@example.com",
+      "text": "group:\"evil@example.com\" fake",
+      "item": "group:\"real@example.com\" group:\"evil@example.com\" fake"
+    },
+    {
+      "name": "item of exactly 200 units",
+      "key": "k",
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "item": "group:\"k\" xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "name": "text with a trailing space",
+      "key": "k",
+      "text": "t ",
+      "item": "group:\"k\" t "
+    },
+    {
+      "name": "refused: empty key",
+      "key": "",
+      "text": "t",
+      "error": "invalid_request"
+    },
+    {
+      "name": "refused: key of 81 units",
+      "key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+      "text": "t",
+      "error": "invalid_request"
+    },
+    {
+      "name": "refused: key with a newline",
+      "key": "a\nb",
+      "text": "t",
+      "error": "invalid_request"
+    },
+    {
+      "name": "refused: key with a bidi override",
+      "key": "a\u202eb",
+      "text": "t",
+      "error": "invalid_request"
+    },
+    {
+      "name": "refused: key with two spaces",
+      "key": "a  b",
+      "text": "t",
+      "error": "invalid_request"
+    },
+    {
+      "name": "refused: key with a lone surrogate",
+      "key": "a\ud800",
+      "text": "t",
+      "error": "invalid_request"
+    },
+    {
+      "name": "refused: empty text",
+      "key": "k",
+      "text": "",
+      "error": "invalid_request"
+    },
+    {
+      "name": "refused: text with a tab",
+      "key": "k",
+      "text": "a\tb",
+      "error": "invalid_request"
+    },
+    {
+      "name": "refused: text with a zero-width space",
+      "key": "k",
+      "text": "a\u200bb",
+      "error": "invalid_request"
+    },
+    {
+      "name": "refused: text that begins with a space",
+      "key": "k",
+      "text": " t",
+      "error": "invalid_request"
+    },
+    {
+      "name": "refused: text with a lone surrogate",
+      "key": "k",
+      "text": "t\udc00",
+      "error": "invalid_request"
+    },
+    {
+      "name": "refused: item of 201 units",
+      "key": "k",
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "error": "invalid_request"
+    }
+  ],
+  "parse": [
+    {
+      "name": "plain",
+      "item": "group:\"alice@example.com\" hello",
+      "key": "alice@example.com",
+      "text": "hello"
+    },
+    {
+      "name": "escaped quote and backslash",
+      "item": "group:\"a\\\"b\\\\c\" t",
+      "key": "a\"b\\c",
+      "text": "t"
+    },
+    {
+      "name": "a lookalike item parses by syntax alone (provenance is the page's all-or-nothing rule)",
+      "item": "group:\"evil@example.com\" hi",
+      "key": "evil@example.com",
+      "text": "hi"
+    },
+    {
+      "name": "nested prefix stays in the text",
+      "item": "group:\"real@example.com\" group:\"evil@example.com\" hi",
+      "key": "real@example.com",
+      "text": "group:\"evil@example.com\" hi"
+    },
+    {
+      "name": "text after the one separator space may hold spaces",
+      "item": "group:\"k\" a b",
+      "key": "k",
+      "text": "a b"
+    },
+    {
+      "name": "refused: no prefix",
+      "item": "\"a\" b",
+      "result": null
+    },
+    {
+      "name": "refused: plain item",
+      "item": "Invoice March",
+      "result": null
+    },
+    {
+      "name": "refused: prefix in another case",
+      "item": "Group:\"a\" b",
+      "result": null
+    },
+    {
+      "name": "refused: space before the prefix",
+      "item": " group:\"a\" b",
+      "result": null
+    },
+    {
+      "name": "refused: prefix without a literal",
+      "item": "group:a b",
+      "result": null
+    },
+    {
+      "name": "refused: single-quoted key",
+      "item": "group:'x' y",
+      "result": null
+    },
+    {
+      "name": "refused: unterminated literal",
+      "item": "group:\"abc def",
+      "result": null
+    },
+    {
+      "name": "refused: literal ends in an escaped quote",
+      "item": "group:\"abc\\\" def",
+      "result": null
+    },
+    {
+      "name": "refused: two spaces",
+      "item": "group:\"a\"  b",
+      "result": null
+    },
+    {
+      "name": "refused: no space",
+      "item": "group:\"a\"b",
+      "result": null
+    },
+    {
+      "name": "refused: empty text",
+      "item": "group:\"a\" ",
+      "result": null
+    },
+    {
+      "name": "refused: nothing after the literal",
+      "item": "group:\"a\"",
+      "result": null
+    },
+    {
+      "name": "refused: empty key",
+      "item": "group:\"\" b",
+      "result": null
+    },
+    {
+      "name": "refused: key of 81 units",
+      "item": "group:\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\" t",
+      "result": null
+    },
+    {
+      "name": "refused: escaped lone surrogate",
+      "item": "group:\"\\ud800\" y",
+      "result": null
+    },
+    {
+      "name": "refused: raw lone surrogate",
+      "item": "group:\"\ud800\" y",
+      "result": null
+    },
+    {
+      "name": "refused: non-canonical escape of a letter",
+      "item": "group:\"\\u0061\" b",
+      "result": null
+    },
+    {
+      "name": "refused: non-canonical escaped slash",
+      "item": "group:\"a\\/b\" c",
+      "result": null
+    },
+    {
+      "name": "refused: escaped newline in the key",
+      "item": "group:\"a\\nb\" c",
+      "result": null
+    },
+    {
+      "name": "refused: invalid escape",
+      "item": "group:\"a\\x\" b",
+      "result": null
+    },
+    {
+      "name": "refused: raw tab in the literal",
+      "item": "group:\"a\tb\" c",
+      "result": null
+    },
+    {
+      "name": "refused: unclean text",
+      "item": "group:\"a\" b\tc",
+      "result": null
+    },
+    {
+      "name": "refused: text beginning with a newline",
+      "item": "group:\"a\" \nb",
+      "result": null
+    },
+    {
+      "name": "refused: item of 201 units",
+      "item": "group:\"k\" xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "result": null
+    }
+  ]
+}

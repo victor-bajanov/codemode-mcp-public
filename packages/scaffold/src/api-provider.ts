@@ -1,6 +1,8 @@
 import type { OpenApiSpec } from "@local/spec-loaders-google-discovery";
 import type { ElicitRenderer, SurfaceReview } from "@local/shared";
 import type { ReadRateLimit } from "./rate-limit.js";
+import type { Caller } from "@papers-please/contract";
+import type { ReleaseCapableGate } from "./approval/gate.js";
 
 export type TokenRotation = "static" | "rotating";
 
@@ -19,6 +21,53 @@ export interface CompleteAuthHookArgs<Env = unknown> {
   /** Result of fetching `oauth.userInfoUrl`, if configured. `null` otherwise. */
   userInfo: unknown;
   env: Env;
+}
+
+/** Per-send facts the request handler gives an `UpstreamTransport` (browser
+ *  provider plan §2.3). */
+export interface TransportMeta {
+  operationId: string;
+  /** Set only when the request was granted by the approval gate in this call. */
+  grantId?: string;
+  /** True only for a host-initiated inspector lookup (upstream-lookup.ts). Never sandbox-settable. */
+  lookup: boolean;
+  signal?: AbortSignal;
+}
+
+/** A per-session replacement for the global `fetch` of upstream sends (plan
+ *  §2.3). Created by `ApiProvider.createTransport` and bound to the session
+ *  DO; with none, the request handler calls `fetch` exactly as before. */
+export interface UpstreamTransport {
+  send(url: string, init: RequestInit, meta: TransportMeta): Promise<Response>;
+  /** Live values ∪ values purged during any open run (scrub at poll time). */
+  scrubValues(): readonly string[];
+  /** Opens one sandbox run's scrub scope (C adjudication R1, I-C1). The
+   *  factory calls it before the run's code starts and ends it after the
+   *  run's output has been scrubbed; each run holds its own handle, so one
+   *  run's end can never drop values another open run still has to scrub. */
+  beginRun(): TransportRun;
+  close(reason: "session-end"): Promise<void>;
+}
+
+/** One sandbox run's scrub scope, from `UpstreamTransport.beginRun`. */
+export interface TransportRun {
+  /** Live values ∪ values purged while this run was open. */
+  scrubValues(): readonly string[];
+  /** Idempotent; drops only this run's purged values. */
+  end(): void;
+}
+
+/** What the factory hands `createTransport`. */
+export interface TransportContext<Env> {
+  env: Env;
+  /** The session's approval gate (with `checkGrant` / `releaseGrants`), or
+   *  `undefined` without an `APPROVALS` binding: then nothing may be released. */
+  gate: ReleaseCapableGate | undefined;
+  /** The same caller source the gate uses. */
+  caller: () => Caller | null;
+  waitUntil: (p: Promise<unknown>) => void;
+  /** Fixed keys, no values: never a secret, a vault label or upstream text. */
+  audit: (fields: Record<string, string | number | boolean>) => void;
 }
 
 export interface ApiProvider<
@@ -193,6 +242,12 @@ export interface ApiProvider<
     principalIdAccessor?: (props: Props) => string | undefined;
     contextAccessor?: (props: Props) => Record<string, string> | undefined;
   };
+
+  /** Optional per-session upstream transport (browser provider plan §2.3):
+   *  the factory calls it once per session DO and passes it to the request
+   *  handler, which then sends through it instead of the global `fetch`.
+   *  Leave unset for an HTTP provider: behaviour is then unchanged. */
+  createTransport?: (ctx: TransportContext<Env>) => UpstreamTransport;
 }
 
 /** Convenience: return `spec.info.description` as the executeHint value (or

@@ -1,0 +1,22 @@
+{
+  "toolResult": {
+    "content": [
+      {
+        "type": "text",
+        "text": "Error: Operation deleteThing requires user approval; outcome: unsupported"
+      }
+    ],
+    "isError": true
+  },
+  "audit": [
+    {
+      "deployment": "parity-deployment",
+      "method": "POST",
+      "path": "/things/t-1/delete",
+      "operationId": "deleteThing",
+      "decision": "elicit",
+      "elicitationOutcome": "unsupported",
+      "category": "standard_write"
+    }
+  ]
+}

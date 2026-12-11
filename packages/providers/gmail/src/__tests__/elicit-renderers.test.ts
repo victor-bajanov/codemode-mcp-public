@@ -303,29 +303,22 @@ describe("gmail elicit-renderers — path relabelling", () => {
 describe("gmail elicit-renderers — bulk_destructive", () => {
   const r = gmailElicitRenderers.bulk_destructive;
 
-  it("shows the id count and the first three ids with the remainder", () => {
+  // The messages themselves are listed by the scaffold from the inspector's
+  // `items` (see bulk-delete-dialog.test.ts); the renderer adds the count.
+  it("shows the id count and no raw ids", () => {
     const out = r(input({
       operationId: "gmail.users.messages.batchDelete",
       pathParams: { userId: "me" },
       body: { ids: ["a", "b", "c", "d", "e"] },
     }));
-    expect(out.headline).toBe("Confirm Gmail bulk delete (gmail.users.messages.batchDelete)");
-    expect(out.facts).toEqual({ count: 5, ids: "a, b, c (+2)" });
+    expect(out.headline).toBe("Permanently delete 5 Gmail messages (gmail.users.messages.batchDelete)");
+    expect(out.facts).toEqual({ count: 5 });
   });
 
-  it("no remainder suffix for three or fewer ids", () => {
-    const out = r(input({ operationId: "gmail.users.messages.batchDelete", body: { ids: ["a", "b"] } }));
-    expect(out.facts).toEqual({ count: 2, ids: "a, b" });
-  });
-
-  it("count 0 and no ids when the body carries no ids array", () => {
+  it("count 0 when the body carries no ids array", () => {
     const out = r(input({ operationId: "gmail.users.messages.batchDelete", body: {} }));
+    expect(out.headline).toBe("Permanently delete 0 Gmail messages (gmail.users.messages.batchDelete)");
     expect(out.facts).toEqual({ count: 0 });
-  });
-
-  it("non-string ids are shown as JSON, not dropped", () => {
-    const out = r(input({ operationId: "gmail.users.messages.batchDelete", body: { ids: [1, { x: 1 }] } }));
-    expect(out.facts).toEqual({ count: 2, ids: "1, {\"x\":1}" });
   });
 });
 

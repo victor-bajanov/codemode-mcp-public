@@ -40,7 +40,7 @@ const GMAIL_ATTACHMENT_HINT =
   "  // Non-ASCII HEADER values (Subject, display names) MUST be RFC 2047 encoded-words; a raw UTF-8 byte\n" +
   "  // in an unlabelled header is what a mail client re-reads as CP1252 (mojibake). ASCII passes through.\n" +
   "  const encHeader = (text) => /[^\\x00-\\x7F]/.test(text) ? `=?UTF-8?B?${b64(text)}?=` : text;\n" +
-  "  const boundary = \"----cm-\" + Math.random().toString(36).slice(2) + Date.now().toString(36);\n" +
+  "  const boundary = \"----cm-mime-boundary\";   // a FIXED literal: a re-sent request must be byte-identical\n" +
   "  const head = [\n" +
   "    `From: me`,\n" +
   "    `To: recipient@example.com`,\n" +
@@ -74,6 +74,7 @@ const GMAIL_ATTACHMENT_HINT =
   "Notes:\n" +
   "- The body is the raw RFC 822 message: no base64url, no `{ raw }`, no JSON. `composed` cannot be combined with `body`, `rawBody`, `bodyBase64` or `multipart`, and the JSON endpoint /gmail/v1/users/me/messages/send refuses it — use the /upload/ path.\n" +
   "- Every header, including all of To/Cc/Bcc, and the blank line that ends them must come before the first staged segment; a staged segment before the header block ends is denied.\n" +
+  "- Keep the message reproducible: the boundary stays a fixed literal, and nothing in the body may come from `Math.random()`, `Date.now()` or anything else that differs between runs. A request may be re-sent from a new execute() call and must then be byte-identical. Check that your body text does not contain the boundary string; if it does, pick another fixed literal (never a random one).\n" +
   "- Recipients must pass the send inspector's allowlist (see the gmail.users.messages.send.media surface entry). Drafts are not recipient-checked until they are sent.\n" +
   "- Several attachments: repeat the `--${boundary}` part headers as text, each followed by its own staged segment (at most 32 segments in all).\n" +
   "- For an HTML body, change the first inner part to `Content-Type: text/html; charset=\"UTF-8\"`. For both, wrap text+html in a nested `multipart/alternative`.\n" +

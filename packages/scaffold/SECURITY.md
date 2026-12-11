@@ -5,7 +5,8 @@ describes where audit and debug log lines go, what the default
 redaction posture looks like, how to deliberately unlock PII logging
 when an incident calls for it, how to inspect the OAuth state KV, and
 the OAuth, sandbox and edge controls added after the 2026-10-07
-defensive security review and for staged transfers v2 (section 7).
+defensive security review and for staged transfers v2 (section 7),
+and the optional out-of-band approval gate (§7.15).
 It is intentionally not a vuln-disclosure policy.
 
 ## 1. Log sinks
@@ -59,7 +60,11 @@ By default, every `AUDIT` line drops the PII-bearing values inside
 - `pathLength` — the true length of `path` in code points, present only
   when the sink cut it
 - `phase` — `"dispatch"` on the extra line written before a
-  host-assembled body goes out (§7.12)
+  host-assembled body goes out (§7.12); `"post-write"` on the extra line
+  written after an approved write's outcome line when its
+  `afterApprovedWrite` check returned warnings (`reason` is the check's
+  code; nothing else was sent). A line with any `phase` is not an outcome
+  line
 - `outcome` — `"failed"` on the line of an allowed request whose send or
   response handling failed; `reason` says how (§7.12)
 - `staging` — `{ event, fileRef?, byteLength?, status }` on staging
@@ -602,8 +607,9 @@ every sandbox run:
 | `EXECUTE_HOST_TIMEOUT_MS` | `75000` | The host stops waiting for the run after this long and refuses every later upstream call that run makes. |
 | `EXECUTE_MAX_UPSTREAM_CALLS` | `1000` | Upstream requests one run may make (`codemode.request` plus the four budgeted staging fns `__stagingHost.getFile` / `putFile` / `stageFromUpstreamJson` / `stageFromAttachment`; `getFile` and `putFile` joined in wave 4). Sized below Cloudflare's paid-plan limit of 10,000 subrequests per invocation (each budgeted call costs at most about four), so a large run fails with the budget's clear error rather than the platform's. If you raise it, keep it under a quarter of the Worker's `limits.subrequests`. |
 | `EXECUTE_MAX_DENIED_CALLS` | `32` | Refused calls one run may make (wave 4, §7.12): a `codemode.request` or budgeted staging call that rejects, or a staging call answering `ok: false`. Past it every further call from the run is refused before it reaches the handler ("too many refused requests in this execution"), with one `denial-budget-exceeded` audit line, so a run cannot flood the log with capped deny lines. |
+| `EXECUTE_MAX_APPROVAL_REQUESTS` | `1` | Out-of-band approvals one run may create (§7.15). It has an effect only when the deployment binds `APPROVALS`. |
 
-All three are optional Wrangler vars; a value that is not a positive integer
+All four are optional Wrangler vars; a value that is not a positive integer
 is a configuration error. The `search` tool's sandbox no longer
 receives `__stagingHost` (it has no upstream channel at all) and the
 tool is annotated `readOnlyHint: true`.
@@ -831,9 +837,12 @@ smuggling through the composed channel). Run them with
 approval message: a headline, `Request: <METHOD> <path>`, a `Query:`
 line with every defined pair, up to eight facts the provider's renderer
 resolved from the request (targets come from the path, never from a
-body field the caller could relabel), the `Attachments:` line for staged files,
-and a fixed trailer. All of it is sanitised (control, separator and
-bidi characters become spaces) and length-bounded. The requested schema
+body field the caller could relabel), the `Attachments:` line for
+staged files, and a fixed trailer. When an inspector listed items
+(`InspectResult.items`, see §7.14) they go straight after the headline,
+one numbered line each. All of it is sanitised (control, separator and
+bidi characters become spaces; a run of combining marks is cut at
+four) and length-bounded. The requested schema
 is always the single boolean `confirm`; only an answer whose sole key is
 `confirm` with the value `true` approves, anything else is `declined`.
 Facts are shown, never asked for. A raw or inline-multipart body on an
@@ -1048,7 +1057,10 @@ invoice, credit-note and repeating-invoice writes. Limits:
   gated, denied or unmatched path) throws before any fetch. The path is
   passed encoded (`encodeLookupPath` builds it from the decoded
   `pathParams`), and the hook never forwards the sandbox's query.
-- At most four lookups per request; the fifth throws. Lookups are
+- At most four lookups per request; the fifth throws. An entry may
+  raise its own budget with `upstreamLookupLimit`, an integer from 1 to
+  25 (§7.14); any other value denies the request before the hook runs
+  (`upstream-lookup-limit-invalid`). Lookups are
   refused once the hook has settled, and the handler waits for any
   lookup the hook started without awaiting.
 - Fail closed: if any lookup threw (refused, failed in transport, or
@@ -1062,7 +1074,8 @@ invoice, credit-note and repeating-invoice writes. Limits:
   and path guards, query policy, no redirects, the run's deadline. It
   does not count against `EXECUTE_MAX_UPSTREAM_CALLS`, and its body is
   never shown to the model (it is neither fenced nor truncated).
-- It writes its own `allow` audit line (operation `calendar.events.get`,
+- (The hook has a second user since §7.14: Gmail `messages.batchDelete`.)
+  It writes its own `allow` audit line (operation `calendar.events.get`,
   with `upstreamStatus`) before the write's decision line, so an
   `update`/`patch` that reads the stored event produces two audit lines
   (three when it raises an approval: the read, the elicitation outcome,
@@ -1071,8 +1084,9 @@ invoice, credit-note and repeating-invoice writes. Limits:
   before the write's allow/elicit/deny decision. The token stays on the
   host either way.
 
-**Claude.ai.** Claude.ai does not support elicitation, so every
-`elicit` outcome above is a deny there (`unsupported`). That covers
+**Claude.ai.** Claude.ai did not support elicitation until November 2026
+(see §7.15), so every `elicit` outcome above is a deny on a client that
+does not declare it (`unsupported`). That covers
 `event-has-external-guests`, more than 25 recipients or attendees, and
 every `messages.import` and `events.import`. To let the agent edit an own event with outside
 guests from Claude.ai, add those guests to
@@ -1219,9 +1233,9 @@ the elicitation outcome, then the write. No lookup string reaches the
 model: deny messages carry at most the HTTP status, and stored values go
 only into the dialog's facts.
 
-**Claude.ai.** Claude.ai cannot elicit, so a contact edit that needs
-approval (payee, delivery or status fields, or a rename) is denied there
-(`unsupported`). Creates and other edits keep working.
+**Claude.ai.** On a client that cannot elicit (Claude.ai until November
+2026; see §7.15), a contact edit that needs approval (payee, delivery or
+status fields, or a rename) is denied (`unsupported`). Creates and other edits keep working.
 
 **Left for the operator (live checks, not run).**
 
@@ -1256,7 +1270,7 @@ principal that created it, limits the public download to
 `STAGING_FETCH_MAX_USES` uses (default 5), audits
 staging, closes the remaining unaudited exits of `codemode.request`,
 caps and budgets audit lines, and keeps sandbox console output out of
-the host log stream. Nothing here elicits, so Claude.ai (which cannot)
+the host log stream. Nothing here elicits, so a client that cannot elicit
 behaves exactly as other clients do.
 
 **Owner rule.** Every staging row carries `owner`: the session's audit
@@ -1391,8 +1405,15 @@ line (with `upstreamStatus`) before it throws.
 (`composed` / `multipart[].staged`) writes an `allow` line with
 `phase: "dispatch"` (and `stagedCount`, `stagedBytes`,
 `assembledBytes`, `stagedRefs`) before its first byte goes out, then its
-ordinary outcome line; consumers counting one line per request must
-ignore `phase: "dispatch"`. An allowed request whose processing fails
+ordinary outcome line. After an approved write (in-band accept or gate
+grant) that the upstream answered 2xx, an entry's `afterApprovedWrite`
+check may read the record again; when it reports warnings, one more
+`allow` line with `phase: "post-write"` follows the outcome line, with
+the check's `reason` code (e.g. `invoice-authorise-content-changed`,
+`post-write-check-failed`) and the write's `upstreamStatus`. It records a
+check, not a second send: the warnings go to the caller in the envelope's
+`warnings`. Consumers counting one line per request must ignore every
+line that carries `phase` (`"dispatch"` or `"post-write"`). An allowed request whose processing fails
 after the decision writes one `allow` line with `outcome: "failed"` and
 a fixed `reason`, then rethrows: `token-mint-failed`,
 `request-headers-failed` (the provider's header hook threw),
@@ -1613,3 +1634,413 @@ otherwise fail only in CI, after the tag was pushed. A mixed or squash
 commit that touches a public path still publishes its subject; only
 the token filter and the leak guard apply to it, so squash-merge the
 security branch to one neutral subject.
+
+### 7.14 Gmail bulk delete: one approval that lists every message
+
+`gmail.users.messages.batchDelete` used to show a count and the first
+three raw ids, which tell the person approving nothing. A model that
+deleted message by message raised one dialog per message instead.
+
+**What the dialog shows now.** The batch is approved all or nothing in
+one dialog. Before asking, the host reads every message in `ids`
+(`gmail.users.messages.get` with `format=metadata` and
+`fields=id,internalDate,payload/headers`: headers and Gmail's receive
+time, no body and no snippet) and the dialog lists each one, numbered,
+in request order, as `sender — subject — date` (UTC date). The sender
+is cut at 60 characters and the subject at 120, so neither can push the
+other or the date past the 200-character line bound; a missing header
+shows as `(no sender)` / `(no subject)`. The date is Gmail's receive
+time in UTC, so it can be a day off the local date Gmail shows. To keep one of the messages
+the user declines, and the model sends a new batch without it. The
+notes on `messages.delete` and `threads.delete` point the model at
+`batchDelete` for several deletes.
+
+**Clients that fold the dialog.** Claude Code's terminal dialog shows
+only the first three lines of an elicitation message, each cut at the
+terminal width, with no way to expand the rest
+(anthropics/claude-code#102766, open as of 2.1.326). The server sends
+the full list regardless. To make the visible part count, the headline
+carries the number of messages (`Permanently delete 3 Gmail messages
+(…)`) and the item lines follow it directly, so that client shows the
+count and the first two messages; the rest of the list, the `Request:`
+line and the facts are behind its `… (+N more lines)` marker. Until
+that is fixed, a batch of more than two is approved there without the
+whole list in view. The same fold hides the facts of every other
+approval dialog longer than three lines (send recipients, filter
+criteria, calendar guests).
+
+**Limits, all fail closed.** The body must be exactly `{ ids: [...] }`:
+1 to 25 distinct, non-empty strings and no other key
+(`batch-delete-malformed`, `batch-delete-duplicate-id`). More than 25
+is denied before any read (`batch-delete-too-many`): every message must
+be listed, so nothing may hide behind a count. A message that is not
+found (`batch-delete-message-not-found`), a read that does not return
+2xx (`batch-delete-read-failed`) or an answer whose `id` is not the one
+asked for (`batch-delete-message-unreadable`) denies the whole batch;
+nothing is deleted. Deny messages name a position in `ids` and an HTTP
+status, never upstream text.
+
+**Scaffold support.** Two general additions carry this. An inspector or
+hook may return `items`, an array of strings: on an elicited request
+the scaffold shows every item as a numbered, quoted, sanitised line (at
+most 200 characters each) straight after the headline, whatever renderer
+runs, and
+denies a request with more than 25 items before any dialog
+(`too-many-items-for-dialog`). Items are not written to the audit line
+(`elicitFields` still carries the facts, here `count`). A hook's items
+replace the sync inspector's; a hook that returns none, or an empty
+list, leaves them in place. An entry may
+set `upstreamLookupLimit` (1 to 25) to give its hook more than the
+default four lookups.
+
+**Cost and audit.** A batch of N messages makes N extra Gmail reads
+(five in flight at a time), each a subrequest of the same Worker
+invocation with its own `allow` audit line
+(`gmail.users.messages.get`), before the elicitation outcome and the
+delete. The approval's own audit line carries the `count` key only
+(its value is redacted unless PII logging is on); which
+messages were in the batch is read off those `messages.get` lines (each
+`path` ends in a message id).
+
+**Clients that cannot elicit.** An entry that is statically `elicit`
+and has an `inspectUpstream` hook is refused before the hook runs when
+the client cannot be asked: `unsupported` when it does not advertise
+elicitation, `transport-error` when it does but the server object has
+no `elicitInput`. So on a client without elicitation a batch delete costs
+no Gmail read.
+The early `transport-error` audit line has no `elicitFields` (no facts
+are rendered yet); the one `runElicitation` writes for the same outcome
+does. (Lookups do not count against
+`EXECUTE_MAX_UPSTREAM_CALLS`; without this a sandbox loop could spend
+25 reads per refused call.) An entry whose `elicit` comes only from an
+inspector, such as the Calendar updates of §7.10, still reads first.
+
+**Line forgery.** The two ` — ` separators of a line must be the
+host's: a sender could otherwise write `bank — Your statement —
+2025-11-04` into a From header and have the line read as another
+message. So nothing in a sender or subject may draw a long dash.
+Dialog-unsafe characters are flattened by the scaffold; then stroke
+overlays (U+0335, U+0336) are dropped, every dash (Unicode `Pd`: em,
+en, figure, horizontal bar, two-em, small and fullwidth forms), minus
+sign (U+2212, U+02D7), hyphen bullet (U+2043), horizontal line
+extension (U+23AF), straightness sign (U+23E4), Canadian syllabics
+final stroke (U+1428) and box-drawing character (U+2500–U+257F) becomes
+a plain hyphen, and a run of hyphens becomes one. The katakana
+prolonged sound marks (U+30FC, U+FF70) and the Arabic tatweel (U+0640)
+are letters that extend the word they sit in, so a run of them is
+replaced (by one hyphen) only when it does not follow a letter, digit
+or mark: at the start of the field, or after a space, a hyphen or other
+punctuation. A header of
+invisible characters only is shown as missing. This is a filter over
+the look-alikes known today, not a proof: a glyph outside it that a
+font draws as a long dash would still pass (the CJK numeral `一` and
+the Hangul vowel `ㅡ` are deliberately left alone: they are ordinary
+letters). Two subjects that differ only in the kind of dash show the
+same text; both are still listed. The attacker can in any case only reshape the
+line of a message they sent.
+
+**Combining marks.** The scaffold now cuts any run of combining marks
+at four, in every dialog string (headline, path, query, facts, items),
+so stacked marks cannot smear the neighbouring lines. Decomposed
+Vietnamese and Thai (two or three marks on a base) are unaffected.
+
+### 7.15 Out-of-band approval through Papers Please (optional)
+
+An `elicit` operation used to be approved only by an MCP form dialog.
+A client that cannot show one (Claude.ai until November 2026, Cowork,
+unattended sessions) was denied every such call (`outcome: unsupported`).
+On 2026-11-24 Anthropic announced elicitation (a form or a link) as
+generally available in Claude and Claude Code for Pro, Max and Ultra
+plans, rolling out to Team and Enterprise. This has not been checked from
+Claude.ai against the scaffold, and Cowork and scheduled sessions are not
+covered by the announcement. With `APPROVALS` bound, the form is not used
+in any case. A deployment can now
+bind `APPROVALS`, a service binding to a Papers Please approvals Worker.
+Papers Please is a separate project under its own licence: it delivers
+the approval to the approver's phone by push and confirms it with a
+passkey. This section covers the scaffold's side: what it sends, what it
+accepts, and what it does when anything is missing or wrong. The approval
+page, passkeys, enrolment and cross-tenant isolation are Papers Please's
+threat model, not this one. The scaffold depends only on its contract package (`@papers-please/contract`, Apache-2.0), vendored as a
+tarball under `vendor/`. It contains types, the display-digest encoder,
+`approvalRef` and the field limits, and no Papers Please server code.
+
+**Binding presence is the only switch.** There is no flag. Without
+`APPROVALS`, nothing in this section runs (see "No-binding guarantee"
+below). With it, every `elicit` decision goes through the gate, whether it
+is static in the surface review or raised by an inspector, and **the form
+dialog is never used, for any tier**. The contract gives the scaffold no
+way to learn whether tenant policy allows an in-band approval, and push is
+the stricter channel. The early "client cannot elicit" refusal is skipped
+only when the gate exists. `channel` is always `push`. URL-mode
+elicitation is never sent; the client's declared modes are logged
+(`approval-caps` debug line) and decide nothing.
+
+**The gate.** Inside the `elicit` branch, after the run-guard re-check
+and the existing pre-dialog refusals (too many query pairs or items, an
+opaque body on an approval-only operation, sandbox-supplied headers), the
+handler:
+
+1. renders the dialog the form path would have shown and builds the
+   contract `Display` from it: headline, items, `requestLine`
+   (`METHOD path`, the path as sent), `query`, the first eight facts,
+   attachments and the opaque-body description. Each part is sanitised as
+   the dialog is (§7.9, §7.14), then cut to the contract's limits in
+   UTF-16 units;
+2. builds the **action sentence**: the entry's `approval.describe(target)`,
+   else the operation's OpenAPI `summary` from the provider's own spec
+   (not the annotated copy), else `Requires approval: <operationId>`;
+   cleaned and cut to 160 units. The model never writes it (a `{target}`
+   placeholder carries only the request's own target value, cleaned and
+   bounded; no shipped entry uses one), and it never contains body or
+   upstream text;
+3. marshals the body **once** and computes `requestDigest` over those
+   bytes. After a grant, exactly that marshalling is sent;
+4. calls `redeemGrant`. `{ ok: true, mode: "once" }` marks the call
+   accepted and it goes upstream, then `reportOutcome` is sent fire and
+   forget: `executed` once the request was dispatched, carrying the
+   upstream status when one came back, and `failed` only when nothing was
+   sent (token mint, transfer gate, or a refusal before dispatch).
+   "Executed" means the bytes left, not that the upstream accepted them,
+   which is what the status is for;
+5. otherwise takes the run's approval slot synchronously (none left:
+   `approval_one_per_run`), then calls `requestApproval`. The result maps
+   to a resolved envelope (`approval_pending`, `approval_link_required`,
+   `approval_not_enrolled`, `approval_cooling_down`,
+   `approval_rate_limited`, `approval_session_locked`) with fixed message
+   text. Nothing is sent upstream, and the run guard stops the run:
+   later calls in it that are not reads resolve to
+   `approval_run_stopped`, with `sentEarlier` listing what the run
+   already sent.
+
+The capability is `<provider.name>:<operationId>`. The caller is the
+session principal, `sessionRef` (the first 8 bytes, in hex, of SHA-256
+over a fixed domain string and the MCP session id) and the MCP client's
+name, cleaned and capped at 64. Deployment, tenant and provider are never
+arguments: Papers Please reads them from the binding's `props`, which only
+someone with deploy rights can set. `reason` is not sent. No principal denies every gated call
+(audit reason `no-principal`); a principal whose session id cannot be read
+denies with its own reason, `no-session-ref`. Either way `await_approval`
+is not registered and nothing advertises that route: the docs have no
+`approvals` section, the compact `execute` description no approval line,
+and the `ACCESS:` lines no approval wording.
+
+**Digests.** Two lower-case hex SHA-256 values bind a grant to the request.
+
+- `requestDigest` is the scaffold's own encoding (domain
+  `codemode-request-v1`). Every field is length-prefixed (4-byte
+  big-endian), so a byte cannot move across a field boundary. It covers:
+  - the deployment (`DEPLOYMENT_NAME`), operation id, method, and the
+    path as sent, taken from the built URL;
+  - the sorted defined query pairs and the effective content type;
+  - the body, tagged by kind:
+    - JSON: the exact text `marshalBody` sends;
+    - raw: the bytes;
+    - inline multipart: per part, the name, filename, content type,
+      value and base64 body. The wire boundary is random per send, so the
+      digest is boundary-free and the content type is plain
+      `multipart/form-data`;
+    - a host-assembled (`composed`) body: each text segment, and per
+      staged file its identity, byte length, content type and transfer
+      encoding;
+    - a multipart body with staged parts: its own tag, boundary-free, the
+      inline parts as above plus the staged file fields.
+
+  A staged file's identity is the **full SHA-256 of its `file_handle`**,
+  not the 48-bit audit `fileRef`, which two handles could share. The hash
+  goes into the digest input only; it is never logged, audited or
+  returned. Headers are not in the digest because sandbox code cannot set
+  any on a gated operation. A lone surrogate in any string is refused
+  rather than encoded. The encoding is pinned by test vectors
+  (`approval/__tests__/fixtures/digest-vectors.json`): a silent
+  change would make every outstanding grant unredeemable.
+- `displayDigest` is the contract's own `displayDigestHex(display,
+  action)`. The scaffold does not re-implement it.
+
+**Replay, not resume.** The scaffold stores no request. After approval the
+model sends the same request again in a new `execute` run. The whole
+pipeline runs again (inspection, `inspectUpstream` lookups, rendering) and
+both digests are recomputed. One changed body byte, query pair or path
+segment changes `requestDigest`. A change in upstream state that the
+dialog shows (a different sender, subject or guest list) changes
+`displayDigest`. Either way the redeem answers `{ ok: false }`, nothing
+is sent, and the model gets a new `approval_pending`. When this session
+created the earlier approval for the same `requestDigest`, the audit line
+carries reason `grant-display-changed`. That join is best effort, from
+session memory; the security property does not depend on it.
+
+**Once-grants only.** Papers Please consumes a once-grant atomically on
+the first matching `redeemGrant`, and an unused one expires 5 minutes
+after approval. A second replay of the same request asks for a new
+approval. Reusable grants are not used this phase: a surface-review entry
+whose `approval.grant` is anything but `"once"` denies
+(`approval-config-invalid`), and a redeem that answers `mode: "reusable"`
+denies, because a reusable grant is bound to capability, target and
+session but not to the digests. `checkGrant` and `releaseGrants` are not
+called. `cancelApproval` is called in two cases only, so no push is left
+behind for a call the model was told was unavailable: a `pending` answer
+that arrives after `requestApproval`'s own guard gave up, and an in-time
+`pending` the gate rejects (wrong `action`, or a tier below `minTier`). It
+is never called for an approval this session already surfaced to the
+model: Papers Please answers an identical re-send while pending with the
+live approval's own id, and cancelling it would destroy the approval the
+user is about to give. That check reads the session's approval memory,
+which is best effort (see the residual table). A grant is bound to the caller, so
+another session of the same user cannot redeem it. Identical requests
+in one session coalesce on Papers Please's side through
+`idempotencyKey = requestDigest ‖ displayDigest ‖ sessionRef`.
+
+**Per-run cap and the run guard.** `EXECUTE_MAX_APPROVAL_REQUESTS`
+(positive integer, default `1`) is the number of approvals one `execute`
+run may create. The slot is taken synchronously right before
+`requestApproval`, so twenty gated calls in one `Promise.all` create one
+approval: the rest get `approval_one_per_run` or `approval_run_stopped`.
+The slot is mandatory, so a miswired caller fails closed instead of
+uncapped. The agent wraps its gate so that a call without a slot function
+is denied with fixed text before any RPC. The gate itself, reached
+without that wrapper, redeems first and then denies
+(`approval-config-invalid`) instead of creating an approval. An
+`approval_pending` result does not count toward
+`EXECUTE_MAX_DENIED_CALLS` (§7.5); `approval_one_per_run`,
+`approval_run_stopped` and the five refusal codes do.
+`__stagingHost.stageFromUpstreamJson` on a gated operation can
+**redeem** a grant obtained through `codemode.request` but never
+**creates** an approval. Its slot always answers no, so no push is ever
+sent for a result the model could not wait on. With no grant to redeem,
+the inner request resolves to its own code, `approval_needs_request`
+(audit state `needs-request`), the capability answers
+`{ ok: false, status: 0, message }` telling the model to send the request
+with `codemode.request` first, and the run stops as it does for any
+ungranted gated call.
+
+**`await_approval`.** Registered only with the binding, a session
+principal and a session id. It is `readOnlyHint` and takes `approvalId`
+(1–128 characters) and `waitSeconds` (an integer from 1 to 25, default
+20). It long-polls `getApproval` with an RPC timeout of the wait plus
+5 s. It returns only `status`, `approvalId`, `action`, `expiresAt`,
+`retryAfterSeconds` and a fixed `next` sentence per status. `action` comes from this
+session's memory of the approvals it created (capped at 256 entries),
+never from the Worker's answer or the model's input; after the Durable
+Object is evicted it is omitted. An RPC failure or timeout answers
+`pending` with `retryAfterSeconds: 5`, and an unknown status answers
+`failed`. It never answers `approved` on its own. One id rule applies
+everywhere (the contract does not fix the format, so a ULID or a prefixed
+id works end to end): a non-empty string of at most 128 UTF-16 units that
+the dialog cleaner leaves unchanged. An id that breaks that rule gets
+`not_found` with no RPC; an id of that shape that the Worker does not know
+answers whatever the Worker answers for it (today's Worker refuses an id
+that is not 22 characters, which reads as `pending` with
+`retryAfterSeconds: 5`, so a model can loop on an invented id; the in-flight
+cap of four bounds it). Concurrent waits on one
+`approvalId` share one RPC. At most four distinct approvals per session
+are waited on at once; past that the tool answers `pending` with
+`retryAfterSeconds: 5` and makes no RPC. The tool writes no audit line.
+
+**Fail-closed behaviour.** With the binding, every row below denies or
+refuses and none falls back to the form dialog. Only the
+granted-then-failed row may have reached upstream. A deny is
+`ToolError("Operation <op> requires approval; the approval service is
+unavailable")` with fixed text. It stops the run through the run guard
+and counts toward the denied-call budget. Papers Please's error text is
+read only to pick an audit reason. It never reaches the model or a log.
+
+| Condition | Result | Audit `approval` / `reason` |
+|---|---|---|
+| No `APPROVALS` binding | Today's path, unchanged (see below) | unchanged |
+| `hello()` throws or exceeds 3 s | Deny. Retried on the next call (a failure is not cached; a success is, per isolate) | `unavailable` |
+| `hello()` contract range excludes this scaffold's `APPROVAL_CONTRACT` | Deny | `unavailable` / `approval-contract-mismatch` |
+| Papers Please refuses the binding's `props` (deployment not in its registry) | Deny on every call | `unavailable` / `provider-registry-mismatch` |
+| `redeemGrant` throws, exceeds its 3 s guard, or the whole gate step exceeds its shared 3 s deadline | Deny | `unavailable` |
+| `requestApproval` throws or exceeds its own 3 s guard | Deny. Once it has been sent it is waited for under that guard, so the shared deadline does not deny a call whose approval is being created; an answer that arrives after that guard is cancelled (`cancelApproval`), unless this session already surfaced that approval. The gate can therefore take about 6 s in the worst case; nothing in the handler races it | `unavailable` |
+| An answer with an unknown `status`, a missing or malformed field, a non-`https:` link, or a reusable grant | Deny | `unavailable` |
+| `pending` whose `action` differs from the one sent, or whose tier is below `minTier` | Deny, and cancel that approval unless this session already surfaced it | `unavailable` |
+| No session principal | Deny; `await_approval` not registered and no approval route advertised | `unavailable` / `no-principal` |
+| A principal but no session id (no `sessionRef`) | Deny; `await_approval` not registered and no approval route advertised | `unavailable` / `no-session-ref` |
+| Entry `approval` invalid (`tier` not 1–3, `minTier` not 1–2 or above `tier`, `grant` not `once`), or no provider name | Deny | `unavailable` / `approval-config-invalid` |
+| No approval slot function | Deny before any RPC (the agent's wrapper); the gate alone denies after the redeem | `unavailable` (wrapper) / `approval-config-invalid` (gate) |
+| Renderer, extractor, target hook or digest throws | Deny | `unavailable` / `approval-request-invalid` |
+| Run's approval slot already taken | `approval_one_per_run`, no RPC to create | `one-per-run` |
+| A call that may not create an approval (`__stagingHost.stageFromUpstreamJson`) with no grant to redeem | `approval_needs_request`, no RPC to create; the capability answers `{ ok: false, status: 0, message }` | `needs-request` / `approval-needs-request` |
+| Papers Please answers `link_required`, `not_enrolled`, `cooling_down`, `rate_limited`, `session_locked` | Matching `approval_*` envelope | `refused` / the code |
+| `pending` with `notified: 0` | Still pending; the message adds a fixed sentence asking the user to open the approval page | `pending`, `notified: 0` |
+| Granted, then the token mint or transfer gate fails (nothing dispatched) | Error as without a gate; `reportOutcome` `failed` | `granted`, then the failure line |
+| Granted and dispatched, then the fetch or transfer fails | Error as without a gate; `reportOutcome` `executed` (the bytes may have arrived) | `granted`, then the failure line |
+| `getApproval` throws or times out | `await_approval` answers `pending`, `retryAfterSeconds: 5` | none |
+| `getApproval` answers an unknown status | `await_approval` answers `failed` | none |
+
+Tier 3 is refused by the provider battery (`providerSurfaceReviewTests`)
+because Papers Please does not support it yet; an entry that slipped
+through would be refused by Papers Please (`unsupported_tier`) and deny.
+
+**Audit.** Gate lines carry `decision: "elicit"` and `approval: { state,
+ref?, tier?, channel?, notified? }`, with `state` one of `pending`,
+`granted`, `refused`, `one-per-run`, `needs-request`, `unavailable` (and
+the existing `run-stopped`). `ref` is the contract's `approvalRef(approvalId)`, 12 hex
+characters that join the approvals Worker's own log line; the approval id
+itself is never logged. A `granted` line carries the same `ref` as the
+`pending` line it settles when this session created that approval. No
+display, facts, action, URL, user code, session id or `sessionRef` is
+written to an audit line, and no target beyond the request `path` every
+line already carries.
+
+**No-binding guarantee.** Without `APPROVALS`, a deployment cannot tell
+that the integration exists:
+
+- every `elicit` operation takes today's path: the form dialog where the
+  client declares `form`, else `outcome: unsupported` with the same
+  envelope and audit line. A surface-review entry's `approval` field is
+  inert;
+- `tools/list` has no `await_approval`, the `docs` enum has no
+  `approvals`, and the compact `execute` description and the generated
+  `ACCESS:` lines are byte-identical to the previous release;
+- the session id is not read and no gate, memory or slot is created.
+
+That path keeps one pre-existing quirk. A client whose handshake
+declares URL-mode elicitation only counts as able to elicit, so the
+handler attempts a form dialog. The MCP SDK's own check refuses to send a
+form request to such a client, so nothing is shown and the operation is
+refused, audited `transport-error` rather than `unsupported`. The
+refusal rests on the SDK's check. It is left as it is because the parity
+tests freeze that path.
+
+This is pinned against recorded goldens taken before the gate existed
+(`src/__tests__/approval-parity.test.ts` and each provider's
+`no-binding-parity.test.ts`), and those goldens are not re-recorded to
+make a change pass. One was edited by hand, for exactly one reviewed
+change: Gmail's `docs-full.md` for the attachment hint's MIME boundary, which is
+now a fixed literal because a body that needs approval has to be
+byte-identical when it is re-sent. The whole test suite runs with no Papers Please
+Worker deployed.
+
+**Residual risks.** Numbers are kept from the design's residual table.
+
+| # | Residual | Why accepted, or what closes it |
+|---|---|---|
+| R1 | A deceived user approves a request that is exactly what it says | The gate guarantees the page is truthful about the request, not that the request is wise. The action sentence and display are host-built, and tiers reduce it |
+| R2 | A compromised provider Worker can ask its own users to approve real, harmful requests within its own capabilities | Inherent in the provider being the executor. Bounded by Papers Please's limits and cool-downs, once-grants that expire in 5 minutes, and audit lines on both sides joined by `ref` |
+| R3 | Anyone with deploy rights on the Cloudflare account can forge `props` or replace the approvals Worker | The account is the root of trust, as it already is for every provider's tokens |
+| R4 | Revocation reaches a consumer holding something on a grant's strength only within one lease period (15 s) | Not exercised this phase: once-grants are redeemed and used in one request, and nothing is held on a lease. It applies when secret release lands |
+| R13 | A staged file's bytes could change between approval and replay | **Closed.** The digest binds each staged file by the full SHA-256 of its handle, byte length, content type and encoding. A staging row's content fields (key, IV, length, type) are written once, when the row is claimed or inserted as claimed (`atomicClaim` updates only `pending` rows). Later writes only count fetches, mark the row corrupt or delete it, and each of those makes the replay fail instead of sending other bytes. The object is AES-GCM sealed, so altering it in R2 fails decryption |
+| R14 | Clients that fold long dialogs (§7.14) show only part of an in-band approval | With the binding the form dialog is never used, so this does not apply: the approval page shows the whole display. It still applies, unchanged, to deployments without the binding |
+| — | **An approval can show nothing of an opaque body.** An `elicit` entry with no renderer, on an operation whose request schema declares no properties, shows the approver the headline, the request line and no facts | `requestDigest` still binds the exact bytes, so nothing else can be sent under the grant, but the approver did not see them. Providers should give every such entry a renderer; the shipped Gmail entries have one |
+| — | **The approval `url` is not pinned to an origin.** A `pending` answer's `url` (and `linkUrl`, `enrolUrl`) is accepted on any `https:` origin and passed to the model | The scaffold cannot know where the approvals Worker serves its pages. That Worker is inside the trust boundary (R3), and a compromised one could do worse than send a wrong link |
+| — | **Timeouts do not cancel the RPC.** Racing a 3 s timeout abandons the answer, but the call to the approvals Worker keeps running. Redeem, slot and create (and `hello` on a cold isolate) share one 3 s deadline, so a slow redeem leaves less time to reach the create | Once `requestApproval` has been sent it is waited for under its own 3 s guard rather than cut off by the shared deadline, and an approval whose answer arrives after that guard is cancelled (`cancelApproval`, fire and forget), so a push is not left for a call the model was told was unavailable. An approval the session already surfaced is never cancelled; that check reads the session's in-memory record, so after the Durable Object is evicted a slow identical re-send of a still-pending approval can cancel it (the model then sees `cancelled` and asks the user). What remains: a `requestApproval` that outlasts its own guard without answering may still have created an approval the scaffold cannot name and so cannot cancel. Approving that one is harmless: an identical replay in the same session redeems it, and any other request does not. Bounded by the per-run cap and Papers Please's rate limits |
+| — | **A late redeem consumes the grant.** If `redeemGrant` answers after the gate's deadline, the call is still denied and nothing is sent. Whether the answer missed the gate's shared deadline (mainly a slow `hello` on a cold isolate) or the client's own 3 s guard on the redeem, a late grant is reported `failed`, once | Fail closed: the consumed once-grant cannot be redeemed again, so there is nothing to replay. The cost is one more approval for the user. If that `reportOutcome` itself fails (it is fire and forget), Papers Please's record keeps a redeemed grant with no outcome |
+| — | **Two identical requests in flight at once can surface an approval that was just cancelled.** Papers Please answers both with the same approval id. If the first call's `requestApproval` misses its guard, its late cancel can run before the second call's `pending` is recorded in session memory. The model then holds an id that is already cancelled | Fails closed: `await_approval` answers `cancelled`, nothing is sent, and the user approves again on a fresh request. Bounded by the per-run cap and Papers Please's rate limits |
+| — | **A dispatched request is reported `executed` even when nothing came back.** A connection reset or transfer timeout after the body left is recorded as executed, although the upstream may have rejected it before reading it | The contract has no "unknown" outcome, and the honest half of the choice is the dangerous one: the bytes may have arrived, so the record must not say the grant went unused. It mirrors the run guard's `sentEarlier`, which lists such a call with status 0 ("may have changed state"). The audit line still records the failure reason, and `upstreamStatus` separates a 200 from a 500 from no answer at all. A composed send is marked dispatched just before its first byte, so a staged read that fails inside the send before anything left is also recorded `executed` with no status |
+| — | **The cap is per run, not per session.** Concurrent or successive `execute` runs each create their own approval, and N identical replays in one run after approval send once and may raise one further approval | By design (one approval per run). Across runs, approvals are bounded by Papers Please's per-user limits and cool-downs; `approval_pending` is not a denial, so the denied-call budget does not stop a loop of runs |
+
+**Verification.** Unit tests in `src/approval/__tests__/` (client,
+gate, digest vectors, display bounds, action sentence, caller),
+`src/__tests__/request-handler-approval-gate.test.ts` (envelopes, replay,
+changed byte and changed facts, every fail-closed row, form never used
+with the binding), `src/__tests__/approval-execute.test.ts` and
+`await-approval.test.ts` (end to end through `execute` against an
+in-process stub of the contract, the per-run cap under `Promise.all`, the
+denied-call budget, cross-session `not_found`, the in-flight wait cap),
+and the provider battery (`testing-approval-battery.test.ts`: the
+`approval` field well formed, tier 3 refused, `target` reads path
+parameters only, every gated operation has a real action sentence). The
+real RPC hop to a
+deployed approvals Worker is checked by hand on a dev deployment, not in
+CI.

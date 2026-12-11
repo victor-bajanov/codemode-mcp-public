@@ -1,0 +1,45 @@
+{
+  "elicitParams": {
+    "mode": "form",
+    "message": "Confirm operation: deleteThing\nRequest: POST /things/t-1/delete\nreason: \"cleanup\"\nnotify: yes\nApprove only if this is exactly the request you intended.",
+    "requestedSchema": {
+      "type": "object",
+      "properties": {
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "confirm"
+      ]
+    }
+  },
+  "toolResult": {
+    "content": [
+      {
+        "type": "text",
+        "text": "Error: Operation deleteThing requires user approval; outcome: declined"
+      }
+    ],
+    "isError": true
+  },
+  "audit": [
+    {
+      "deployment": "parity-deployment",
+      "method": "POST",
+      "path": "/things/t-1/delete",
+      "operationId": "deleteThing",
+      "decision": "elicit",
+      "elicitationOutcome": "declined",
+      "category": "standard_write",
+      "elicitFields": {
+        "__redacted__": true,
+        "keys": [
+          "reason",
+          "notify"
+        ],
+        "reasonLength": 7
+      }
+    }
+  ]
+}

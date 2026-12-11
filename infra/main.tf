@@ -47,6 +47,19 @@ module "optical" {
   access_allowed_idp_ids       = var.access_allowed_idp_ids
 }
 
+# Browser provider (apps/browser): raw CDP on Cloudflare Browser Run in the
+# signed-in user's own account. workers.dev-only. Provisioned by
+# scripts/upgrade/2026-12-08-browser-provider.sh (-target=module.<label>).
+module "browser" {
+  source                       = "./modules/worker"
+  cloudflare_account_id        = var.cloudflare_account_id
+  cloudflare_workers_subdomain = var.cloudflare_workers_subdomain
+  worker_name                  = "browser"
+  worker_display_name          = "Browser MCP"
+  allowed_emails               = concat(var.allowed_emails, lookup(var.extra_allowed_emails, "browser", []))
+  access_allowed_idp_ids       = var.access_allowed_idp_ids
+}
+
 module "gmail_dev" {
   source                       = "./modules/worker"
   cloudflare_account_id        = var.cloudflare_account_id
@@ -87,6 +100,16 @@ module "optical_dev" {
   worker_name                  = "optical-dev"
   worker_display_name          = "Optical MCP (dev)"
   allowed_emails               = concat(var.allowed_emails, lookup(var.extra_allowed_emails, "optical-dev", []))
+  access_allowed_idp_ids       = var.access_allowed_idp_ids
+}
+
+module "browser_dev" {
+  source                       = "./modules/worker"
+  cloudflare_account_id        = var.cloudflare_account_id
+  cloudflare_workers_subdomain = var.cloudflare_workers_subdomain
+  worker_name                  = "browser-dev"
+  worker_display_name          = "Browser MCP (dev)"
+  allowed_emails               = concat(var.allowed_emails, lookup(var.extra_allowed_emails, "browser-dev", []))
   access_allowed_idp_ids       = var.access_allowed_idp_ids
 }
 

@@ -53,11 +53,15 @@ describe("gmail surface review — clientNote on every inspected entry", () => {
     // `clientNote` covers any request-time condition deciding whether the call
     // succeeds, not just inspectors — a scope-unreachable operation is the
     // canonical case and MUST be permitted here, since that is the state the
-    // field was widened for. Anything else appearing is unexplained.
+    // field was widened for. The other permitted case is the single
+    // permanent deletes: each call raises its own approval, and their note
+    // points the model at batchDelete (one approval listing every message).
+    // Anything else appearing is unexplained.
+    const oneApprovalPerCall = ["gmail.users.messages.delete", "gmail.users.threads.delete"];
     const stray = Object.entries(surfaceReview)
       .filter(([, e]) => e.inspect === undefined && e.clientNote !== undefined)
       .map(([id]) => id)
-      .filter((id) => !scopeUnreachable.includes(id));
+      .filter((id) => !scopeUnreachable.includes(id) && !oneApprovalPerCall.includes(id));
     expect(stray).toEqual([]);
   });
 });

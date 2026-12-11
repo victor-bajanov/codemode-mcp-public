@@ -1,0 +1,8 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "{\n  \"openapi\": \"3.0.0\",\n  \"info\": {\n    \"title\": \"Parity\",\n    \"version\": \"1\"\n  },\n  \"paths\": {\n    \"/things/{thingId}/delete\": {\n      \"post\": {\n        \"operationId\": \"deleteThing\",\n        \"summary\": \"Delete a thing [ACCESS: approval required]\",\n        \"description\": \"Permanently deletes one thing.\\n\\nACCESS: requires interactive user approval; clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \\\"requires user approval; outcome: unsupported\\\" without changing anything.\",\n        \"parameters\": [\n          {\n            \"name\": \"thingId\",\n            \"in\": \"path\",\n            \"required\": true,\n            \"schema\": {\n              \"type\": \"string\"\n            }\n          }\n        ],\n        \"requestBody\": {\n          \"content\": {\n            \"application/json\": {\n              \"schema\": {\n                \"type\": \"object\",\n                \"properties\": {\n                  \"reason\": {\n                    \"type\": \"string\",\n                    \"description\": \"Why it is deleted\"\n                  },\n                  \"notify\": {\n                    \"type\": \"boolean\"\n                  }\n                }\n              }\n            }\n          }\n        },\n        \"responses\": {}\n      }\n    },\n    \"/things\": {\n      \"get\": {\n        \"operationId\": \"listThings\",\n        \"summary\": \"List things\",\n        \"responses\": {}\n      }\n    }\n  }\n}"
+    }
+  ]
+}

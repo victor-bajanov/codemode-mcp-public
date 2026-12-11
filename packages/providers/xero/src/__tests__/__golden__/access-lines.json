@@ -1,0 +1,538 @@
+{
+  "DELETE /api.xro/2.0/Accounts/{AccountID} xero.accounting.deleteAccount": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "DELETE /api.xro/2.0/ContactGroups/{ContactGroupID}/Contacts xero.accounting.deleteContactGroupContacts": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "DELETE /api.xro/2.0/ContactGroups/{ContactGroupID}/Contacts/{ContactID} xero.accounting.deleteContactGroupContact": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "DELETE /api.xro/2.0/CreditNotes/{CreditNoteID}/Allocations/{AllocationID} xero.accounting.deleteCreditNoteAllocations": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "DELETE /api.xro/2.0/Items/{ItemID} xero.accounting.deleteItem": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "DELETE /api.xro/2.0/LinkedTransactions/{LinkedTransactionID} xero.accounting.deleteLinkedTransaction": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "DELETE /api.xro/2.0/Overpayments/{OverpaymentID}/Allocations/{AllocationID} xero.accounting.deleteOverpaymentAllocations": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "DELETE /api.xro/2.0/Prepayments/{PrepaymentID}/Allocations/{AllocationID} xero.accounting.deletePrepaymentAllocations": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "DELETE /api.xro/2.0/TrackingCategories/{TrackingCategoryID} xero.accounting.deleteTrackingCategory": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "DELETE /api.xro/2.0/TrackingCategories/{TrackingCategoryID}/Options/{TrackingOptionID} xero.accounting.deleteTrackingOptions": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "DELETE /files.xro/1.0/Files/{FileId} xero.files.deleteFile": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "DELETE /files.xro/1.0/Files/{FileId}/Associations/{ObjectId} xero.files.deleteFileAssociation": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "DELETE /files.xro/1.0/Folders/{FolderId} xero.files.deleteFolder": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "GET /api.xro/2.0/BrandingThemes/{BrandingThemeID}/PaymentServices xero.accounting.getBrandingThemePaymentServices": {
+    "description": "ACCESS: Unreachable as deployed: this read needs the `paymentservices` scope, which this server does not request, so the call fails upstream with 403. Note the write side is denied by surface review outright — this read is not the usable half of a usable pair.",
+    "summary": " [ACCESS: note]"
+  },
+  "GET /api.xro/2.0/Journals xero.accounting.getJournals": {
+    "description": "ACCESS: Unreachable as deployed: `/Journals` is the general-ledger journal-lines feed and needs the `accounting.journals.read` scope, which this server does not request (Xero rejects it as invalid_scope for this client_id), so the call fails upstream with 403. This does NOT affect ManualJournals — `getManualJournals` is available and is the right endpoint for manual journal entries. For posted activity use the reports or bank-transaction endpoints.",
+    "summary": " [ACCESS: note]"
+  },
+  "GET /api.xro/2.0/Journals/{JournalID} xero.accounting.getJournal": {
+    "description": "ACCESS: Unreachable as deployed: `/Journals` is the general-ledger journal-lines feed and needs the `accounting.journals.read` scope, which this server does not request (Xero rejects it as invalid_scope for this client_id), so the call fails upstream with 403. This does NOT affect ManualJournals — `getManualJournals` is available and is the right endpoint for manual journal entries. For posted activity use the reports or bank-transaction endpoints.",
+    "summary": " [ACCESS: note]"
+  },
+  "GET /api.xro/2.0/Journals/{JournalNumber} xero.accounting.getJournalByNumber": {
+    "description": "ACCESS: Unreachable as deployed: `/Journals` is the general-ledger journal-lines feed and needs the `accounting.journals.read` scope, which this server does not request (Xero rejects it as invalid_scope for this client_id), so the call fails upstream with 403. This does NOT affect ManualJournals — `getManualJournals` is available and is the right endpoint for manual journal entries. For posted activity use the reports or bank-transaction endpoints.",
+    "summary": " [ACCESS: note]"
+  },
+  "GET /api.xro/2.0/PaymentServices xero.accounting.getPaymentServices": {
+    "description": "ACCESS: Unreachable as deployed: this read needs the `paymentservices` scope, which this server does not request, so the call fails upstream with 403. Note the write side is denied by surface review outright — this read is not the usable half of a usable pair.",
+    "summary": " [ACCESS: note]"
+  },
+  "GET /api.xro/2.0/Reports/TenNinetyNine xero.accounting.getReportTenNinetyNine": {
+    "description": "ACCESS: Unreachable as deployed: this report needs `accounting.reports.tenninetynine.read` (or the deprecated coarse `accounting.reports.read`); this server grants neither — the eight granular report scopes it does hold each cover a different report. The call fails upstream with 403.",
+    "summary": " [ACCESS: note]"
+  },
+  "POST /api.xro/2.0/Accounts/{AccountID} xero.accounting.updateAccount": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/Accounts/{AccountID}/Attachments/{FileName} xero.accounting.updateAccountAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/BankTransactions xero.accounting.updateOrCreateBankTransactions": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/BankTransactions/{BankTransactionID} xero.accounting.updateBankTransaction": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Requires a non-empty `BankTransactions` array (the by-id update takes the same wrapper). `Type` must be \"SPEND\" or \"RECEIVE\"; ANY other value is denied. `Status`, if given, must be \"AUTHORISED\" — omitting it is fine (Xero defaults to it), but ANY other value is denied, including the DELETED/VOIDED transitions that are the only way to delete or void a bank transaction. `IsReconciled: true` is denied — reconciliation comes from real bank-statement matching and must not be forged.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "POST /api.xro/2.0/BankTransactions/{BankTransactionID}/Attachments/{FileName} xero.accounting.updateBankTransactionAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/BankTransfers/{BankTransferID}/Attachments/{FileName} xero.accounting.updateBankTransferAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "POST /api.xro/2.0/BatchPayments xero.accounting.deleteBatchPayment": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/BatchPayments/{BatchPaymentID} xero.accounting.deleteBatchPaymentByUrlParam": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/BrandingThemes/{BrandingThemeID}/PaymentServices xero.accounting.createBrandingThemePaymentServices": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /api.xro/2.0/ContactGroups/{ContactGroupID} xero.accounting.updateContactGroup": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/Contacts xero.accounting.updateOrCreateContacts": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Creating contacts is allowed with any fields. An item carrying `ContactID` (or `ContactNumber`) is an edit. An edit carrying `BankAccountDetails`, `BatchPayments`, `EmailAddress`, `ContactStatus`, `TaxNumber` or `ContactPersons`, or one that changes `Name` or `XeroNetworkKey` from the stored contact, is read first and the user is asked to approve the change (old and new values shown); where the client cannot show an approval dialog it is denied. Other edits are allowed, including an unchanged `Name` echoed back from a read. Send only the properties you change, and exactly one contact per such request (an edit carrying `Name` or `XeroNetworkKey` counts, changed or not); at most 3 `ContactPersons` per edit, and a change that does not fit the dialog (too many fields, or a value whose old and new text together exceed 200 characters) is denied. In such an edit, if both `ContactID` and `ContactNumber` are sent, the `ContactNumber` must match the stored one exactly. Nothing may sit beside the `Contacts` array. Keys are read case-insensitively; a key spelt two ways is denied. Where approval is required, clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything.",
+    "summary": " [ACCESS: conditional + approval]"
+  },
+  "POST /api.xro/2.0/Contacts/{ContactID} xero.accounting.updateContact": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/Contacts/{ContactID}/Attachments/{FileName} xero.accounting.updateContactAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "POST /api.xro/2.0/CreditNotes xero.accounting.updateOrCreateCreditNotes": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Each item in `CreditNotes` (or the flat by-id body) is status-gated: `Status` is required and must be \"DRAFT\" or \"SUBMITTED\"; omitting it, or ANY other value (including the AUTHORISED/VOIDED/DELETED transitions that are Xero's only way to post, void or delete a credit note), is denied. An item carrying `CreditNoteID` is read from Xero before sending and is denied unless the stored credit note is itself DRAFT or SUBMITTED; an item with no `CreditNoteID` but a `CreditNoteNumber` is read by that number first and is denied if a credit note with that number exists and is not a draft (`CreditNoteNumber` must be a string with no leading or trailing spaces; a number containing \"/\" cannot be read and is refused). At most 4 items carrying `CreditNoteID` or `CreditNoteNumber` per request (each is read first, numbered creates included). On the by-id endpoint the body takes exactly one item and a body `CreditNoteID` must equal the path id. Nothing may sit beside `CreditNotes`, and `Status` must be a string. The inline `Contact` may not carry bank, batch-payment, email, status, tax-number or contact-person details. `SentToContact: true` is denied — it emails the credit note to the contact. An empty payload is denied.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "POST /api.xro/2.0/CreditNotes/{CreditNoteID} xero.accounting.updateCreditNote": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Each item in `CreditNotes` (or the flat by-id body) is status-gated: `Status` is required and must be \"DRAFT\" or \"SUBMITTED\"; omitting it, or ANY other value (including the AUTHORISED/VOIDED/DELETED transitions that are Xero's only way to post, void or delete a credit note), is denied. An item carrying `CreditNoteID` is read from Xero before sending and is denied unless the stored credit note is itself DRAFT or SUBMITTED; an item with no `CreditNoteID` but a `CreditNoteNumber` is read by that number first and is denied if a credit note with that number exists and is not a draft (`CreditNoteNumber` must be a string with no leading or trailing spaces; a number containing \"/\" cannot be read and is refused). At most 4 items carrying `CreditNoteID` or `CreditNoteNumber` per request (each is read first, numbered creates included). On the by-id endpoint the body takes exactly one item and a body `CreditNoteID` must equal the path id. Nothing may sit beside `CreditNotes`, and `Status` must be a string. The inline `Contact` may not carry bank, batch-payment, email, status, tax-number or contact-person details. `SentToContact: true` is denied — it emails the credit note to the contact. An empty payload is denied.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "POST /api.xro/2.0/CreditNotes/{CreditNoteID}/Attachments/{FileName} xero.accounting.updateCreditNoteAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/ExpenseClaims/{ExpenseClaimID} xero.accounting.updateExpenseClaim": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/Invoices xero.accounting.updateOrCreateInvoices": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Each item in `Invoices` (or the flat by-id body) is status-gated: `Status` is required and must be \"DRAFT\" or \"SUBMITTED\"; omitting it, or ANY other value (including the AUTHORISED/VOIDED/DELETED transitions that are Xero's only way to post, void or delete an invoice), is denied. An item carrying `InvoiceID` is read from Xero before sending and is denied unless the stored invoice is itself DRAFT or SUBMITTED; an item with no `InvoiceID` but a `InvoiceNumber` is read by that number first and is denied if an invoice with that number exists and is not a draft (`InvoiceNumber` must be a string with no leading or trailing spaces; a number containing \"/\" cannot be read and is refused). At most 4 items carrying `InvoiceID` or `InvoiceNumber` per request (each is read first, numbered creates included). On the by-id endpoint the body takes exactly one item and a body `InvoiceID` must equal the path id. Nothing may sit beside `Invoices`, and `Status` must be a string. The inline `Contact` may not carry bank, batch-payment, email, status, tax-number or contact-person details. `SentToContact: true` is denied — it emails the invoice to the contact. An empty payload is denied.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "POST /api.xro/2.0/Invoices/{InvoiceID} xero.accounting.updateInvoice": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Each item in `Invoices` (or the flat by-id body) is status-gated: `Status` is required and must be \"DRAFT\" or \"SUBMITTED\" for an edit; omitting it, or ANY other value (including VOIDED/DELETED, Xero's only way to void or delete an invoice), is denied, except the approval below. An item carrying `InvoiceID` is read from Xero before sending and is denied unless the stored invoice is itself DRAFT or SUBMITTED; an item with no `InvoiceID` but a `InvoiceNumber` is read by that number first and is denied if an invoice with that number exists and is not a draft (`InvoiceNumber` must be a string with no leading or trailing spaces; a number containing \"/\" cannot be read and is refused). At most 4 items carrying `InvoiceID` or `InvoiceNumber` per request (each is read first, numbered creates included). On the by-id endpoint the body takes exactly one item and a body `InvoiceID` must equal the path id. Nothing may sit beside `Invoices`, and `Status` must be a string. The inline `Contact` may not carry bank, batch-payment, email, status, tax-number or contact-person details. `SentToContact: true` is denied — it emails the invoice to the contact. An empty payload is denied. To approve (post) a DRAFT or SUBMITTED invoice, send only `Status: \"AUTHORISED\"` (as the flat body or the one item in `Invoices`, optionally with the path's `InvoiceID`): the stored invoice is read first and must be DRAFT or SUBMITTED, then the user is asked for approval with its number, type, contact, total, currency, due date and status shown. Any other field beside `Status: \"AUTHORISED\"` is denied: edit the draft in one call, then authorise it in a separate call. After the approved authorise, the invoice is read once more: if its content changed since the approval, it is not AUTHORISED, or it could not be read, the call still succeeds but its result carries `warnings`; tell the user to review the invoice in Xero and void it there if needed (it is not voided automatically). Where approval is required, clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything.",
+    "summary": " [ACCESS: conditional + approval]"
+  },
+  "POST /api.xro/2.0/Invoices/{InvoiceID}/Attachments/{FileName} xero.accounting.updateInvoiceAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/Invoices/{InvoiceID}/Email xero.accounting.emailInvoice": {
+    "description": "ACCESS: requires interactive user approval; clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything.",
+    "summary": " [ACCESS: approval required]"
+  },
+  "POST /api.xro/2.0/Items xero.accounting.updateOrCreateItems": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/Items/{ItemID} xero.accounting.updateItem": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/LinkedTransactions/{LinkedTransactionID} xero.accounting.updateLinkedTransaction": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/ManualJournals xero.accounting.updateOrCreateManualJournals": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/ManualJournals/{ManualJournalID} xero.accounting.updateManualJournal": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/ManualJournals/{ManualJournalID}/Attachments/{FileName} xero.accounting.updateManualJournalAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/Payments xero.accounting.createPayment": {
+    "description": "ACCESS: each request is inspected at call time and may be refused before any approval is sought; otherwise it requires interactive user approval; clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything. The body is one flat payment (a `Payments` list is denied here; use createPayments for several). Each payment needs `Invoice` naming one invoice by `InvoiceID` (a Xero id) or `InvoiceNumber` (not both), `Account` naming the paying account by `AccountID` or `Code` (not both), `Date` (YYYY-MM-DD) and a positive `Amount` with at most 2 decimals; `Reference` is optional, `Status` may only be \"AUTHORISED\" and `IsReconciled` may only be false. Any other key is denied, including `CreditNote`, `Prepayment`, `Overpayment` and `CreditNoteNumber` (only invoice payments are allowed), a top-level `InvoiceNumber` or `Code`, `PaymentID` and `BankAccountNumber`; so is a key spelt two ways, and the same invoice twice in one request. The invoices are read from Xero before approval is sought (at most 2 reads); an invoice that cannot be read or found, or an `InvoiceNumber` that more than one invoice has, is denied. The approval shows each invoice's number, contact and currency and the amounts against the amount due, and warns of an amount over the amount due and of an invoice that is not AUTHORISED or not in AUD.",
+    "summary": " [ACCESS: conditional + approval]"
+  },
+  "POST /api.xro/2.0/Payments/{PaymentID} xero.accounting.deletePayment": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/PurchaseOrders xero.accounting.updateOrCreatePurchaseOrders": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/PurchaseOrders/{PurchaseOrderID} xero.accounting.updatePurchaseOrder": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/PurchaseOrders/{PurchaseOrderID}/Attachments/{FileName} xero.accounting.updatePurchaseOrderAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/Quotes xero.accounting.updateOrCreateQuotes": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/Quotes/{QuoteID} xero.accounting.updateQuote": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/Quotes/{QuoteID}/Attachments/{FileName} xero.accounting.updateQuoteAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/Receipts/{ReceiptID} xero.accounting.updateReceipt": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/Receipts/{ReceiptID}/Attachments/{FileName} xero.accounting.updateReceiptAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/RepeatingInvoices xero.accounting.updateOrCreateRepeatingInvoices": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Each item in `RepeatingInvoices` (or the flat by-id body) must carry `Status: \"DRAFT\"` (a string); omitting it, AUTHORISED (Xero then posts an invoice every period) and DELETED are denied. `ApprovedForSending`, `SendCopy`, `MarkAsSent` and `IncludePDF` are denied — they make Xero email the generated invoices. An item carrying `RepeatingInvoiceID` (or `ID`) is read from Xero first and is denied unless the stored template is DRAFT (at most 4 per request); if both ids are sent they must name the same template, and on the by-id endpoint the body id must equal the path id. Nothing may sit beside `RepeatingInvoices`, and the by-id endpoint takes exactly one item. The inline `Contact` may not carry bank, batch-payment, email, status, tax-number or contact-person details. Approving a template for sending is done in Xero, not here.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "POST /api.xro/2.0/RepeatingInvoices/{RepeatingInvoiceID} xero.accounting.updateRepeatingInvoice": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Each item in `RepeatingInvoices` (or the flat by-id body) must carry `Status: \"DRAFT\"` (a string); omitting it, AUTHORISED (Xero then posts an invoice every period) and DELETED are denied. `ApprovedForSending`, `SendCopy`, `MarkAsSent` and `IncludePDF` are denied — they make Xero email the generated invoices. An item carrying `RepeatingInvoiceID` (or `ID`) is read from Xero first and is denied unless the stored template is DRAFT (at most 4 per request); if both ids are sent they must name the same template, and on the by-id endpoint the body id must equal the path id. Nothing may sit beside `RepeatingInvoices`, and the by-id endpoint takes exactly one item. The inline `Contact` may not carry bank, batch-payment, email, status, tax-number or contact-person details. Approving a template for sending is done in Xero, not here.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "POST /api.xro/2.0/RepeatingInvoices/{RepeatingInvoiceID}/Attachments/{FileName} xero.accounting.updateRepeatingInvoiceAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/Setup xero.accounting.postSetup": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/TaxRates xero.accounting.updateTaxRate": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "POST /api.xro/2.0/TrackingCategories/{TrackingCategoryID} xero.accounting.updateTrackingCategory": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /api.xro/2.0/TrackingCategories/{TrackingCategoryID}/Options/{TrackingOptionID} xero.accounting.updateTrackingOptions": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /files.xro/1.0/Files/{FileId}/Associations xero.files.createFileAssociation": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /files.xro/1.0/Files/{FolderId} xero.files.uploadFileToFolder": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /payroll.xro/1.0/Employees xero.payroll.au.createEmployee": {
+    "description": "ACCESS: requires interactive user approval; clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything. Unreachable as deployed: writing employees needs the `payroll.employees` scope; this server requests only `payroll.employees.read`, so the call fails upstream with 403 — before and regardless of any approval. Read the payroll data instead, and tell the user this deployment cannot write it.",
+    "summary": " [ACCESS: approval required]"
+  },
+  "POST /payroll.xro/1.0/Employees/{EmployeeID} xero.payroll.au.updateEmployee": {
+    "description": "\n\nACCESS: requires interactive user approval; clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything. Unreachable as deployed: writing employees needs the `payroll.employees` scope; this server requests only `payroll.employees.read`, so the call fails upstream with 403 — before and regardless of any approval. Read the payroll data instead, and tell the user this deployment cannot write it.",
+    "summary": " [ACCESS: approval required]"
+  },
+  "POST /payroll.xro/1.0/LeaveApplications xero.payroll.au.createLeaveApplication": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /payroll.xro/1.0/LeaveApplications/{LeaveApplicationID} xero.payroll.au.updateLeaveApplication": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /payroll.xro/1.0/LeaveApplications/{LeaveApplicationID}/approve xero.payroll.au.approveLeaveApplication": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /payroll.xro/1.0/LeaveApplications/{LeaveApplicationID}/reject xero.payroll.au.rejectLeaveApplication": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /payroll.xro/1.0/PayItems xero.payroll.au.createPayItem": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /payroll.xro/1.0/PayRuns xero.payroll.au.createPayRun": {
+    "description": "ACCESS: requires interactive user approval; clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything. Unreachable as deployed: writing pay runs needs the `payroll.payruns` scope; this server requests only `payroll.payruns.read`, so the call fails upstream with 403 — before and regardless of any approval. Read the payroll data instead, and tell the user this deployment cannot write it.",
+    "summary": " [ACCESS: approval required]"
+  },
+  "POST /payroll.xro/1.0/PayRuns/{PayRunID} xero.payroll.au.updatePayRun": {
+    "description": "\n\nACCESS: requires interactive user approval; clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything. Unreachable as deployed: writing pay runs needs the `payroll.payruns` scope; this server requests only `payroll.payruns.read`, so the call fails upstream with 403 — before and regardless of any approval. Read the payroll data instead, and tell the user this deployment cannot write it.",
+    "summary": " [ACCESS: approval required]"
+  },
+  "POST /payroll.xro/1.0/PayrollCalendars xero.payroll.au.createPayrollCalendar": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /payroll.xro/1.0/Payslip/{PayslipID} xero.payroll.au.updatePayslip": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /payroll.xro/1.0/Superfunds xero.payroll.au.createSuperfund": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /payroll.xro/1.0/Superfunds/{SuperFundID} xero.payroll.au.updateSuperfund": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /payroll.xro/1.0/Timesheets xero.payroll.au.createTimesheet": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "POST /payroll.xro/1.0/Timesheets/{TimesheetID} xero.payroll.au.updateTimesheet": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/Accounts xero.accounting.createAccount": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/Accounts/{AccountID}/Attachments/{FileName} xero.accounting.createAccountAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/BankTransactions xero.accounting.createBankTransactions": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Requires a non-empty `BankTransactions` array (the by-id update takes the same wrapper). `Type` must be \"SPEND\" or \"RECEIVE\"; ANY other value is denied. `Status`, if given, must be \"AUTHORISED\" — omitting it is fine (Xero defaults to it), but ANY other value is denied, including the DELETED/VOIDED transitions that are the only way to delete or void a bank transaction. `IsReconciled: true` is denied — reconciliation comes from real bank-statement matching and must not be forged.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "PUT /api.xro/2.0/BankTransactions/{BankTransactionID}/Attachments/{FileName} xero.accounting.createBankTransactionAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/BankTransactions/{BankTransactionID}/History xero.accounting.createBankTransactionHistoryRecord": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/BankTransfers xero.accounting.createBankTransfer": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/BankTransfers/{BankTransferID}/Attachments/{FileName} xero.accounting.createBankTransferAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "PUT /api.xro/2.0/BankTransfers/{BankTransferID}/History xero.accounting.createBankTransferHistoryRecord": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/BatchPayments xero.accounting.createBatchPayment": {
+    "description": "ACCESS: requires interactive user approval; clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything.",
+    "summary": " [ACCESS: approval required]"
+  },
+  "PUT /api.xro/2.0/BatchPayments/{BatchPaymentID}/History xero.accounting.createBatchPaymentHistoryRecord": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/ContactGroups xero.accounting.createContactGroup": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/ContactGroups/{ContactGroupID}/Contacts xero.accounting.createContactGroupContacts": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/Contacts xero.accounting.createContacts": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Creating contacts is allowed with any fields. An item carrying `ContactID` (or `ContactNumber`) is an edit. An edit carrying `BankAccountDetails`, `BatchPayments`, `EmailAddress`, `ContactStatus`, `TaxNumber` or `ContactPersons`, or one that changes `Name` or `XeroNetworkKey` from the stored contact, is read first and the user is asked to approve the change (old and new values shown); where the client cannot show an approval dialog it is denied. Other edits are allowed, including an unchanged `Name` echoed back from a read. Send only the properties you change, and exactly one contact per such request (an edit carrying `Name` or `XeroNetworkKey` counts, changed or not); at most 3 `ContactPersons` per edit, and a change that does not fit the dialog (too many fields, or a value whose old and new text together exceed 200 characters) is denied. In such an edit, if both `ContactID` and `ContactNumber` are sent, the `ContactNumber` must match the stored one exactly. Nothing may sit beside the `Contacts` array. Keys are read case-insensitively; a key spelt two ways is denied. Where approval is required, clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything.",
+    "summary": " [ACCESS: conditional + approval]"
+  },
+  "PUT /api.xro/2.0/Contacts/{ContactID}/Attachments/{FileName} xero.accounting.createContactAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail."
+  },
+  "PUT /api.xro/2.0/Contacts/{ContactID}/History xero.accounting.createContactHistory": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/CreditNotes xero.accounting.createCreditNotes": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Each item in `CreditNotes` (or the flat by-id body) is status-gated: `Status` is required and must be \"DRAFT\" or \"SUBMITTED\"; omitting it, or ANY other value (including the AUTHORISED/VOIDED/DELETED transitions that are Xero's only way to post, void or delete a credit note), is denied. An item carrying `CreditNoteID` is read from Xero before sending and is denied unless the stored credit note is itself DRAFT or SUBMITTED; an item with no `CreditNoteID` but a `CreditNoteNumber` is read by that number first and is denied if a credit note with that number exists and is not a draft (`CreditNoteNumber` must be a string with no leading or trailing spaces; a number containing \"/\" cannot be read and is refused). At most 4 items carrying `CreditNoteID` or `CreditNoteNumber` per request (each is read first, numbered creates included). On the by-id endpoint the body takes exactly one item and a body `CreditNoteID` must equal the path id. Nothing may sit beside `CreditNotes`, and `Status` must be a string. The inline `Contact` may not carry bank, batch-payment, email, status, tax-number or contact-person details. `SentToContact: true` is denied — it emails the credit note to the contact. An empty payload is denied.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "PUT /api.xro/2.0/CreditNotes/{CreditNoteID}/Allocations xero.accounting.createCreditNoteAllocation": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/CreditNotes/{CreditNoteID}/Attachments/{FileName} xero.accounting.createCreditNoteAttachmentByFileName": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. The whole body is the file (bodyBase64, or a composed staged reference) and `contentType` must be one of: application/pdf, image/png, image/jpeg, image/gif, text/csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet (xlsx), application/vnd.openxmlformats-officedocument.wordprocessingml.document (docx), application/vnd.ms-excel, application/msword; anything else, a JSON or multipart body, or a file over 25 MiB is denied. `IncludeOnline` is denied — it shows the file to the customer on the online invoice.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "PUT /api.xro/2.0/CreditNotes/{CreditNoteID}/History xero.accounting.createCreditNoteHistory": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/Currencies xero.accounting.createCurrency": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/ExpenseClaims xero.accounting.createExpenseClaims": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/ExpenseClaims/{ExpenseClaimID}/History xero.accounting.createExpenseClaimHistory": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/Invoices xero.accounting.createInvoices": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Each item in `Invoices` (or the flat by-id body) is status-gated: `Status` is required and must be \"DRAFT\" or \"SUBMITTED\"; omitting it, or ANY other value (including the AUTHORISED/VOIDED/DELETED transitions that are Xero's only way to post, void or delete an invoice), is denied. An item carrying `InvoiceID` is read from Xero before sending and is denied unless the stored invoice is itself DRAFT or SUBMITTED; an item with no `InvoiceID` but a `InvoiceNumber` is read by that number first and is denied if an invoice with that number exists and is not a draft (`InvoiceNumber` must be a string with no leading or trailing spaces; a number containing \"/\" cannot be read and is refused). At most 4 items carrying `InvoiceID` or `InvoiceNumber` per request (each is read first, numbered creates included). On the by-id endpoint the body takes exactly one item and a body `InvoiceID` must equal the path id. Nothing may sit beside `Invoices`, and `Status` must be a string. The inline `Contact` may not carry bank, batch-payment, email, status, tax-number or contact-person details. `SentToContact: true` is denied — it emails the invoice to the contact. An empty payload is denied.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "PUT /api.xro/2.0/Invoices/{InvoiceID}/Attachments/{FileName} xero.accounting.createInvoiceAttachmentByFileName": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. The whole body is the file (bodyBase64, or a composed staged reference) and `contentType` must be one of: application/pdf, image/png, image/jpeg, image/gif, text/csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet (xlsx), application/vnd.openxmlformats-officedocument.wordprocessingml.document (docx), application/vnd.ms-excel, application/msword; anything else, a JSON or multipart body, or a file over 25 MiB is denied. `IncludeOnline` is denied — it shows the file to the customer on the online invoice.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "PUT /api.xro/2.0/Invoices/{InvoiceID}/History xero.accounting.createInvoiceHistory": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/Items xero.accounting.createItems": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/Items/{ItemID}/History xero.accounting.createItemHistory": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/LinkedTransactions xero.accounting.createLinkedTransaction": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/ManualJournals xero.accounting.createManualJournals": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/ManualJournals/{ManualJournalID}/Attachments/{FileName} xero.accounting.createManualJournalAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/ManualJournals/{ManualJournalID}/History xero.accounting.createManualJournalHistoryRecord": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/Overpayments/{OverpaymentID}/Allocations xero.accounting.createOverpaymentAllocations": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/Overpayments/{OverpaymentID}/History xero.accounting.createOverpaymentHistory": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/PaymentServices xero.accounting.createPaymentService": {
+    "description": "ACCESS: denied by this server's surface review, so calls always fail.",
+    "summary": " [ACCESS: denied]"
+  },
+  "PUT /api.xro/2.0/Payments xero.accounting.createPayments": {
+    "description": "ACCESS: each request is inspected at call time and may be refused before any approval is sought; otherwise it requires interactive user approval; clients without MCP elicitation support (Claude.ai included) cannot give it, and the call then fails with \"requires user approval; outcome: unsupported\" without changing anything. The body is `{ \"Payments\": [...] }` with 1 to 10 payments and nothing beside it. Each payment needs `Invoice` naming one invoice by `InvoiceID` (a Xero id) or `InvoiceNumber` (not both), `Account` naming the paying account by `AccountID` or `Code` (not both), `Date` (YYYY-MM-DD) and a positive `Amount` with at most 2 decimals; `Reference` is optional, `Status` may only be \"AUTHORISED\" and `IsReconciled` may only be false. Any other key is denied, including `CreditNote`, `Prepayment`, `Overpayment` and `CreditNoteNumber` (only invoice payments are allowed), a top-level `InvoiceNumber` or `Code`, `PaymentID` and `BankAccountNumber`; so is a key spelt two ways, and the same invoice twice in one request. The invoices are read from Xero before approval is sought (at most 2 reads); an invoice that cannot be read or found, or an `InvoiceNumber` that more than one invoice has, is denied. The approval shows each invoice's number, contact and currency and the amounts against the amount due, and warns of an amount over the amount due and of an invoice that is not AUTHORISED or not in AUD.",
+    "summary": " [ACCESS: conditional + approval]"
+  },
+  "PUT /api.xro/2.0/Payments/{PaymentID}/History xero.accounting.createPaymentHistory": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/Prepayments/{PrepaymentID}/Allocations xero.accounting.createPrepaymentAllocations": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/Prepayments/{PrepaymentID}/History xero.accounting.createPrepaymentHistory": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/PurchaseOrders xero.accounting.createPurchaseOrders": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/PurchaseOrders/{PurchaseOrderID}/Attachments/{FileName} xero.accounting.createPurchaseOrderAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/PurchaseOrders/{PurchaseOrderID}/History xero.accounting.createPurchaseOrderHistory": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/Quotes xero.accounting.createQuotes": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/Quotes/{QuoteID}/Attachments/{FileName} xero.accounting.createQuoteAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/Quotes/{QuoteID}/History xero.accounting.createQuoteHistory": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/Receipts xero.accounting.createReceipt": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/Receipts/{ReceiptID}/Attachments/{FileName} xero.accounting.createReceiptAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/Receipts/{ReceiptID}/History xero.accounting.createReceiptHistory": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/RepeatingInvoices xero.accounting.createRepeatingInvoices": {
+    "description": "ACCESS: allowed, but each request is inspected at call time and may be refused. Each item in `RepeatingInvoices` (or the flat by-id body) must carry `Status: \"DRAFT\"` (a string); omitting it, AUTHORISED (Xero then posts an invoice every period) and DELETED are denied. `ApprovedForSending`, `SendCopy`, `MarkAsSent` and `IncludePDF` are denied — they make Xero email the generated invoices. An item carrying `RepeatingInvoiceID` (or `ID`) is read from Xero first and is denied unless the stored template is DRAFT (at most 4 per request); if both ids are sent they must name the same template, and on the by-id endpoint the body id must equal the path id. Nothing may sit beside `RepeatingInvoices`, and the by-id endpoint takes exactly one item. The inline `Contact` may not carry bank, batch-payment, email, status, tax-number or contact-person details. Approving a template for sending is done in Xero, not here.",
+    "summary": " [ACCESS: conditional]"
+  },
+  "PUT /api.xro/2.0/RepeatingInvoices/{RepeatingInvoiceID}/Attachments/{FileName} xero.accounting.createRepeatingInvoiceAttachmentByFileName": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/RepeatingInvoices/{RepeatingInvoiceID}/History xero.accounting.createRepeatingInvoiceHistory": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/TaxRates xero.accounting.createTaxRates": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/TrackingCategories xero.accounting.createTrackingCategory": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /api.xro/2.0/TrackingCategories/{TrackingCategoryID}/Options xero.accounting.createTrackingOptions": {
+    "description": "ACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /files.xro/1.0/Files/{FileId} xero.files.updateFile": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  },
+  "PUT /files.xro/1.0/Folders/{FolderId} xero.files.updateFolder": {
+    "description": "\n\nACCESS: not on this server's reviewed surface, so calls always fail.",
+    "summary": " [ACCESS: unavailable]"
+  }
+}

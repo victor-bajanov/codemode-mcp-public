@@ -1,0 +1,639 @@
+{
+ "protocol": {
+  "package": "devtools-protocol",
+  "version": "0.0.1666840",
+  "chrome": "152.0.7977.64",
+  "chromiumBranchPosition": 1669021,
+  "licence": "BSD-3-Clause"
+ },
+ "listedTypes": [
+  "Network.Headers",
+  "Network.Request",
+  "Network.Response",
+  "Network.WebSocketRequest",
+  "Network.WebSocketResponse",
+  "Network.Cookie",
+  "Network.CookieParam",
+  "Network.AssociatedCookie",
+  "Network.BlockedSetCookieWithReason",
+  "Network.ExemptedSetCookieWithReason",
+  "Network.SignedExchangeHeader",
+  "Network.DeviceBoundSession",
+  "CacheStorage.Header",
+  "Fetch.HeaderEntry",
+  "Preload.PrerenderMismatchedHeaders",
+  "Audits.CookieIssueDetails",
+  "Network.ChallengeEventDetails"
+ ],
+ "rawTextProperties": [
+  "headersText",
+  "requestHeadersText",
+  "rawCookieLine",
+  "cookieLine"
+ ],
+ "events": {
+  "Audits.issueAdded": [
+   {
+    "path": [
+     "issue",
+     "details",
+     "cookieIssueDetails",
+     "rawCookieLine"
+    ],
+    "kind": "text"
+   }
+  ],
+  "Fetch.requestPaused": [
+   {
+    "path": [
+     "request",
+     "headers"
+    ],
+    "kind": "headers"
+   },
+   {
+    "path": [
+     "responseHeaders",
+     "[]"
+    ],
+    "kind": "headerEntry"
+   }
+  ],
+  "Fetch.authRequired": [
+   {
+    "path": [
+     "request",
+     "headers"
+    ],
+    "kind": "headers"
+   }
+  ],
+  "Network.requestIntercepted": [
+   {
+    "path": [
+     "request",
+     "headers"
+    ],
+    "kind": "headers"
+   },
+   {
+    "path": [
+     "responseHeaders"
+    ],
+    "kind": "headers"
+   }
+  ],
+  "Network.requestWillBeSent": [
+   {
+    "path": [
+     "request",
+     "headers"
+    ],
+    "kind": "headers"
+   },
+   {
+    "path": [
+     "redirectResponse",
+     "headers"
+    ],
+    "kind": "headers"
+   },
+   {
+    "path": [
+     "redirectResponse",
+     "headersText"
+    ],
+    "kind": "text"
+   },
+   {
+    "path": [
+     "redirectResponse",
+     "requestHeaders"
+    ],
+    "kind": "headers"
+   },
+   {
+    "path": [
+     "redirectResponse",
+     "requestHeadersText"
+    ],
+    "kind": "text"
+   }
+  ],
+  "Network.signedExchangeReceived": [
+   {
+    "path": [
+     "info",
+     "outerResponse",
+     "headers"
+    ],
+    "kind": "headers"
+   },
+   {
+    "path": [
+     "info",
+     "outerResponse",
+     "headersText"
+    ],
+    "kind": "text"
+   },
+   {
+    "path": [
+     "info",
+     "outerResponse",
+     "requestHeaders"
+    ],
+    "kind": "headers"
+   },
+   {
+    "path": [
+     "info",
+     "outerResponse",
+     "requestHeadersText"
+    ],
+    "kind": "text"
+   },
+   {
+    "path": [
+     "info",
+     "header",
+     "responseHeaders"
+    ],
+    "kind": "headers"
+   }
+  ],
+  "Network.responseReceived": [
+   {
+    "path": [
+     "response",
+     "headers"
+    ],
+    "kind": "headers"
+   },
+   {
+    "path": [
+     "response",
+     "headersText"
+    ],
+    "kind": "text"
+   },
+   {
+    "path": [
+     "response",
+     "requestHeaders"
+    ],
+    "kind": "headers"
+   },
+   {
+    "path": [
+     "response",
+     "requestHeadersText"
+    ],
+    "kind": "text"
+   }
+  ],
+  "Network.webSocketHandshakeResponseReceived": [
+   {
+    "path": [
+     "response",
+     "headers"
+    ],
+    "kind": "headers"
+   },
+   {
+    "path": [
+     "response",
+     "headersText"
+    ],
+    "kind": "text"
+   },
+   {
+    "path": [
+     "response",
+     "requestHeaders"
+    ],
+    "kind": "headers"
+   },
+   {
+    "path": [
+     "response",
+     "requestHeadersText"
+    ],
+    "kind": "text"
+   }
+  ],
+  "Network.webSocketWillSendHandshakeRequest": [
+   {
+    "path": [
+     "request",
+     "headers"
+    ],
+    "kind": "headers"
+   }
+  ],
+  "Network.requestWillBeSentExtraInfo": [
+   {
+    "path": [
+     "associatedCookies",
+     "[]",
+     "cookie"
+    ],
+    "kind": "cookie"
+   },
+   {
+    "path": [
+     "headers"
+    ],
+    "kind": "headers"
+   }
+  ],
+  "Network.responseReceivedExtraInfo": [
+   {
+    "path": [
+     "blockedCookies",
+     "[]",
+     "cookieLine"
+    ],
+    "kind": "text"
+   },
+   {
+    "path": [
+     "blockedCookies",
+     "[]",
+     "cookie"
+    ],
+    "kind": "cookie"
+   },
+   {
+    "path": [
+     "headers"
+    ],
+    "kind": "headers"
+   },
+   {
+    "path": [
+     "headersText"
+    ],
+    "kind": "text"
+   },
+   {
+    "path": [
+     "exemptedCookies",
+     "[]",
+     "cookieLine"
+    ],
+    "kind": "text"
+   },
+   {
+    "path": [
+     "exemptedCookies",
+     "[]",
+     "cookie"
+    ],
+    "kind": "cookie"
+   }
+  ],
+  "Network.responseReceivedEarlyHints": [
+   {
+    "path": [
+     "headers"
+    ],
+    "kind": "headers"
+   }
+  ],
+  "Network.deviceBoundSessionsAdded": [
+   {
+    "path": [
+     "sessions",
+     "[]"
+    ],
+    "kind": "deviceBoundSession"
+   }
+  ],
+  "Network.deviceBoundSessionEventOccurred": [
+   {
+    "path": [
+     "creationEventDetails",
+     "newSession"
+    ],
+    "kind": "deviceBoundSession"
+   },
+   {
+    "path": [
+     "refreshEventDetails",
+     "newSession"
+    ],
+    "kind": "deviceBoundSession"
+   },
+   {
+    "path": [
+     "challengeEventDetails"
+    ],
+    "kind": "challenge"
+   }
+  ],
+  "Preload.prerenderStatusUpdated": [
+   {
+    "path": [
+     "mismatchedHeaders",
+     "[]"
+    ],
+    "kind": "mismatchedHeader"
+   }
+  ]
+ },
+ "commands": {
+  "CacheStorage.requestEntries": [
+   {
+    "path": [
+     "cacheDataEntries",
+     "[]",
+     "requestHeaders",
+     "[]"
+    ],
+    "kind": "headerEntry"
+   },
+   {
+    "path": [
+     "cacheDataEntries",
+     "[]",
+     "responseHeaders",
+     "[]"
+    ],
+    "kind": "headerEntry"
+   }
+  ],
+  "Network.getAllCookies": [
+   {
+    "path": [
+     "cookies",
+     "[]"
+    ],
+    "kind": "cookie"
+   }
+  ],
+  "Network.getCookies": [
+   {
+    "path": [
+     "cookies",
+     "[]"
+    ],
+    "kind": "cookie"
+   }
+  ],
+  "Network.loadNetworkResource": [
+   {
+    "path": [
+     "resource",
+     "headers"
+    ],
+    "kind": "headers"
+   }
+  ],
+  "Storage.getCookies": [
+   {
+    "path": [
+     "cookies",
+     "[]"
+    ],
+    "kind": "cookie"
+   }
+  ]
+ },
+ "knownEvents": [
+  "Accessibility.loadComplete",
+  "Accessibility.nodesUpdated",
+  "Animation.animationCanceled",
+  "Animation.animationCreated",
+  "Animation.animationStarted",
+  "Animation.animationUpdated",
+  "Audits.issueAdded",
+  "Autofill.addressFormFilled",
+  "BackgroundService.recordingStateChanged",
+  "BackgroundService.backgroundServiceEventReceived",
+  "BluetoothEmulation.gattOperationReceived",
+  "BluetoothEmulation.characteristicOperationReceived",
+  "BluetoothEmulation.descriptorOperationReceived",
+  "Browser.downloadWillBegin",
+  "Browser.downloadProgress",
+  "CSS.fontsUpdated",
+  "CSS.mediaQueryResultChanged",
+  "CSS.styleSheetAdded",
+  "CSS.styleSheetChanged",
+  "CSS.styleSheetRemoved",
+  "CSS.computedStyleUpdated",
+  "Cast.sinksUpdated",
+  "Cast.issueUpdated",
+  "DOM.attributeModified",
+  "DOM.adoptedStyleSheetsModified",
+  "DOM.attributeRemoved",
+  "DOM.characterDataModified",
+  "DOM.childNodeCountUpdated",
+  "DOM.childNodeInserted",
+  "DOM.childNodeRemoved",
+  "DOM.distributedNodesUpdated",
+  "DOM.documentUpdated",
+  "DOM.inlineStyleInvalidated",
+  "DOM.pseudoElementAdded",
+  "DOM.topLayerElementsUpdated",
+  "DOM.scrollableFlagUpdated",
+  "DOM.adRelatedStateUpdated",
+  "DOM.affectedByStartingStylesFlagUpdated",
+  "DOM.pseudoElementRemoved",
+  "DOM.setChildNodes",
+  "DOM.shadowRootPopped",
+  "DOM.shadowRootPushed",
+  "DOMStorage.domStorageItemAdded",
+  "DOMStorage.domStorageItemRemoved",
+  "DOMStorage.domStorageItemUpdated",
+  "DOMStorage.domStorageItemsCleared",
+  "DeviceAccess.deviceRequestPrompted",
+  "Emulation.virtualTimeBudgetExpired",
+  "Emulation.screenOrientationLockChanged",
+  "FedCm.dialogShown",
+  "FedCm.dialogClosed",
+  "Fetch.requestPaused",
+  "Fetch.authRequired",
+  "Input.dragIntercepted",
+  "Inspector.detached",
+  "Inspector.targetCrashed",
+  "Inspector.targetReloadedAfterCrash",
+  "Inspector.workerScriptLoaded",
+  "LayerTree.layerPainted",
+  "LayerTree.layerTreeDidChange",
+  "Log.entryAdded",
+  "Media.playerPropertiesChanged",
+  "Media.playerEventsAdded",
+  "Media.playerMessagesLogged",
+  "Media.playerErrorsRaised",
+  "Media.playerCreated",
+  "Network.dataReceived",
+  "Network.eventSourceMessageReceived",
+  "Network.loadingFailed",
+  "Network.loadingFinished",
+  "Network.requestIntercepted",
+  "Network.requestServedFromCache",
+  "Network.requestWillBeSent",
+  "Network.resourceChangedPriority",
+  "Network.signedExchangeReceived",
+  "Network.responseReceived",
+  "Network.webSocketClosed",
+  "Network.webSocketCreated",
+  "Network.webSocketFrameError",
+  "Network.webSocketFrameReceived",
+  "Network.webSocketFrameSent",
+  "Network.webSocketHandshakeResponseReceived",
+  "Network.webSocketWillSendHandshakeRequest",
+  "Network.webTransportCreated",
+  "Network.webTransportConnectionEstablished",
+  "Network.webTransportClosed",
+  "Network.directTCPSocketCreated",
+  "Network.directTCPSocketOpened",
+  "Network.directTCPSocketAborted",
+  "Network.directTCPSocketClosed",
+  "Network.directTCPSocketChunkSent",
+  "Network.directTCPSocketChunkReceived",
+  "Network.directUDPSocketJoinedMulticastGroup",
+  "Network.directUDPSocketLeftMulticastGroup",
+  "Network.directUDPSocketCreated",
+  "Network.directUDPSocketOpened",
+  "Network.directUDPSocketAborted",
+  "Network.directUDPSocketClosed",
+  "Network.directUDPSocketChunkSent",
+  "Network.directUDPSocketChunkReceived",
+  "Network.requestWillBeSentExtraInfo",
+  "Network.responseReceivedExtraInfo",
+  "Network.responseReceivedEarlyHints",
+  "Network.trustTokenOperationDone",
+  "Network.policyUpdated",
+  "Network.reportingApiReportAdded",
+  "Network.reportingApiReportUpdated",
+  "Network.reportingApiEndpointsChangedForOrigin",
+  "Network.deviceBoundSessionsAdded",
+  "Network.deviceBoundSessionEventOccurred",
+  "Overlay.inspectNodeRequested",
+  "Overlay.nodeHighlightRequested",
+  "Overlay.screenshotRequested",
+  "Overlay.inspectPanelShowRequested",
+  "Overlay.inspectedElementWindowRestored",
+  "Overlay.inspectModeCanceled",
+  "Page.domContentEventFired",
+  "Page.fileChooserOpened",
+  "Page.frameAttached",
+  "Page.frameClearedScheduledNavigation",
+  "Page.frameDetached",
+  "Page.frameSubtreeWillBeDetached",
+  "Page.frameNavigated",
+  "Page.documentOpened",
+  "Page.frameResized",
+  "Page.frameStartedNavigating",
+  "Page.frameRequestedNavigation",
+  "Page.frameScheduledNavigation",
+  "Page.frameStartedLoading",
+  "Page.frameStoppedLoading",
+  "Page.downloadWillBegin",
+  "Page.downloadProgress",
+  "Page.interstitialHidden",
+  "Page.interstitialShown",
+  "Page.javascriptDialogClosed",
+  "Page.javascriptDialogOpening",
+  "Page.lifecycleEvent",
+  "Page.backForwardCacheNotUsed",
+  "Page.loadEventFired",
+  "Page.navigatedWithinDocument",
+  "Page.screencastFrame",
+  "Page.screencastVisibilityChanged",
+  "Page.windowOpen",
+  "Page.compilationCacheProduced",
+  "Performance.metrics",
+  "PerformanceTimeline.timelineEventAdded",
+  "Preload.ruleSetUpdated",
+  "Preload.ruleSetRemoved",
+  "Preload.preloadEnabledStateUpdated",
+  "Preload.prefetchStatusUpdated",
+  "Preload.prerenderStatusUpdated",
+  "Preload.preloadingAttemptSourcesUpdated",
+  "Security.certificateError",
+  "Security.visibleSecurityStateChanged",
+  "Security.securityStateChanged",
+  "ServiceWorker.workerErrorReported",
+  "ServiceWorker.workerRegistrationUpdated",
+  "ServiceWorker.workerVersionUpdated",
+  "SmartCardEmulation.establishContextRequested",
+  "SmartCardEmulation.releaseContextRequested",
+  "SmartCardEmulation.listReadersRequested",
+  "SmartCardEmulation.getStatusChangeRequested",
+  "SmartCardEmulation.cancelRequested",
+  "SmartCardEmulation.connectRequested",
+  "SmartCardEmulation.disconnectRequested",
+  "SmartCardEmulation.transmitRequested",
+  "SmartCardEmulation.controlRequested",
+  "SmartCardEmulation.getAttribRequested",
+  "SmartCardEmulation.setAttribRequested",
+  "SmartCardEmulation.statusRequested",
+  "SmartCardEmulation.beginTransactionRequested",
+  "SmartCardEmulation.endTransactionRequested",
+  "Storage.cacheStorageContentUpdated",
+  "Storage.cacheStorageListUpdated",
+  "Storage.indexedDBContentUpdated",
+  "Storage.indexedDBListUpdated",
+  "Storage.sharedStorageAccessed",
+  "Storage.sharedStorageWorkletOperationExecutionFinished",
+  "Storage.storageBucketCreatedOrUpdated",
+  "Storage.storageBucketDeleted",
+  "Target.attachedToTarget",
+  "Target.detachedFromTarget",
+  "Target.receivedMessageFromTarget",
+  "Target.targetCreated",
+  "Target.targetDestroyed",
+  "Target.targetCrashed",
+  "Target.targetInfoChanged",
+  "Tethering.accepted",
+  "Tracing.bufferUsage",
+  "Tracing.dataCollected",
+  "Tracing.tracingComplete",
+  "WebAudio.contextCreated",
+  "WebAudio.contextWillBeDestroyed",
+  "WebAudio.contextChanged",
+  "WebAudio.audioListenerCreated",
+  "WebAudio.audioListenerWillBeDestroyed",
+  "WebAudio.audioNodeCreated",
+  "WebAudio.audioNodeWillBeDestroyed",
+  "WebAudio.audioParamCreated",
+  "WebAudio.audioParamWillBeDestroyed",
+  "WebAudio.nodesConnected",
+  "WebAudio.nodesDisconnected",
+  "WebAudio.nodeParamConnected",
+  "WebAudio.nodeParamDisconnected",
+  "WebAuthn.credentialAdded",
+  "WebAuthn.credentialDeleted",
+  "WebAuthn.credentialUpdated",
+  "WebAuthn.credentialAsserted",
+  "WebMCP.toolsAdded",
+  "WebMCP.toolsRemoved",
+  "WebMCP.toolInvoked",
+  "WebMCP.toolResponded",
+  "Console.messageAdded",
+  "Debugger.breakpointResolved",
+  "Debugger.paused",
+  "Debugger.resumed",
+  "Debugger.scriptFailedToParse",
+  "Debugger.scriptParsed",
+  "HeapProfiler.addHeapSnapshotChunk",
+  "HeapProfiler.heapStatsUpdate",
+  "HeapProfiler.lastSeenObjectId",
+  "HeapProfiler.reportHeapSnapshotProgress",
+  "HeapProfiler.resetProfiles",
+  "Profiler.consoleProfileFinished",
+  "Profiler.consoleProfileStarted",
+  "Profiler.preciseCoverageDeltaUpdate",
+  "Runtime.bindingCalled",
+  "Runtime.consoleAPICalled",
+  "Runtime.exceptionRevoked",
+  "Runtime.exceptionThrown",
+  "Runtime.executionContextCreated",
+  "Runtime.executionContextDestroyed",
+  "Runtime.executionContextsCleared",
+  "Runtime.inspectRequested"
+ ]
+}

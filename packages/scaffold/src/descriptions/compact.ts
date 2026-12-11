@@ -92,6 +92,17 @@ const COMPACT_ACCESS =
   "A restricted op says so in its own `description` via an `ACCESS: ` line (plus a short " +
   "`[ACCESS: …]` tag in `summary` if one exists). No marker = plainly available. Docs: \"access\".\n\n";
 
+// (5b) The same block with the APPROVALS binding (Papers Please): tighter
+// wording that also carries the approvals pointer, so the binding costs
+// nothing net (-14 here, +11 for ", approvals" in the section list). An extra
+// line after COMPACT_ACCESS would not fit: with every optional block on and a
+// full 200-char compactHint it reached 1,851 of the hard 1,800. Everything
+// else lives in docs "approvals" and the `await_approval` tool description.
+const COMPACT_ACCESS_WITH_APPROVALS =
+  "## Availability\n" +
+  "Restricted ops have an `ACCESS: ` line in `description` (and `[ACCESS: …]` in any `summary`); " +
+  'none = available. Docs: "access". `approval_pending`? Docs "approvals".\n\n';
+
 function docSectionsList(sectionNames: readonly string[]): string {
   return `## Full docs: call \`docs\`. Sections: ${sectionNames.join(", ")}.\n`;
 }
@@ -107,13 +118,16 @@ export function buildCompactExecuteDescription(
   provider: CompactProviderFields,
   stagingEnabled: boolean,
   sectionNames: readonly string[],
+  // True only with the APPROVALS binding; pass the same flag that built
+  // `sectionNames`. Default false: today's text, byte for byte.
+  approvalsEnabled = false,
 ): string {
   return (
     MANDATE +
     compactEnvelope(provider) +
     compactFieldList(stagingEnabled) +
     (stagingEnabled ? compactStagingPointer(sectionNames) : "") +
-    COMPACT_ACCESS +
+    (approvalsEnabled ? COMPACT_ACCESS_WITH_APPROVALS : COMPACT_ACCESS) +
     (provider.compactHint ? provider.compactHint + "\n\n" : "") +
     docSectionsList(sectionNames)
   );

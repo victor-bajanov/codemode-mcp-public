@@ -163,21 +163,20 @@ const irreversible: ElicitRenderer = (input) =>
         facts: facts(input, ["messageId", "threadId"]),
       };
 
-const SHOWN_IDS = 3;
-
+/** Bulk delete: the headline carries the count, since some clients show
+ *  only the first lines of a dialog. The messages themselves are listed by
+ *  the scaffold straight after it, one line each, from the inspector's
+ *  `items` (inspectors/batch-delete.ts); raw ids are not shown, they mean
+ *  nothing to the person approving. `count` stays a fact for the audit line. */
 const bulkDestructive: ElicitRenderer = (input) => {
   const out = pathFacts(input);
   const ids = (input.body as { ids?: unknown } | null | undefined)?.ids;
-  const list = Array.isArray(ids) ? (ids as unknown[]) : [];
-  out["count"] = list.length;
-  if (list.length > 0) {
-    const shown = list
-      .slice(0, SHOWN_IDS)
-      .map((id) => (typeof id === "string" ? id : JSON.stringify(id) ?? String(id)))
-      .join(", ");
-    out["ids"] = list.length > SHOWN_IDS ? `${shown} (+${list.length - SHOWN_IDS})` : shown;
-  }
-  return { headline: `Confirm Gmail bulk delete (${input.operationId})`, facts: out };
+  const count = Array.isArray(ids) ? ids.length : 0;
+  out["count"] = count;
+  return {
+    headline: `Permanently delete ${count} Gmail ${count === 1 ? "message" : "messages"} (${input.operationId})`,
+    facts: out,
+  };
 };
 
 /** Only filters are `persistent_state` elicit operations in this provider. */

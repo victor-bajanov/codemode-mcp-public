@@ -174,14 +174,10 @@ describe("Gmail approval dialogs show what is being approved (D-1, F1-4)", () =>
 
   it("FIXED (D-1): an answer typed into extra fields does not approve", async () => {
     const w = world({ answer: { action: "accept", content: { confirm: true, count: 1 } } });
-    const r = await settle(w.run({
-      method: "POST",
-      path: "/gmail/v1/users/me/messages/batchDelete",
-      body: { ids: ["a", "b"] },
-    }));
+    const r = await settle(w.run({ method: "DELETE", path: "/gmail/v1/users/me/threads/18c0ffee" }));
     expect(r).toEqual({
       ok: false,
-      message: "Operation gmail.users.messages.batchDelete requires user approval; outcome: declined",
+      message: "Operation gmail.users.threads.delete requires user approval; outcome: declined",
     });
     expect(w.fetchSpy).not.toHaveBeenCalled();
     const approval = w.audits().find((a) => a["decision"] === "elicit");
@@ -205,17 +201,8 @@ describe("Gmail approval dialogs show what is being approved (D-1, F1-4)", () =>
     );
   });
 
-  it("FIXED (F1-4): a 1,000-message batch delete shows count 1000 and the first ids", async () => {
-    const w = world();
-    const ids = Array.from({ length: 1000 }, (_, i) => `18${String(i).padStart(14, "0")}`);
-    const r = await settle(w.run({ method: "POST", path: "/gmail/v1/users/me/messages/batchDelete", body: { ids } }));
-    expect(r.ok).toBe(true);
-    const c = w.elicits[0]!;
-    expect(c.message).toContain("Confirm Gmail bulk delete (gmail.users.messages.batchDelete)");
-    expect(c.message).toContain("count: 1000");
-    expect(c.message).toContain(`ids: "${ids[0]}, ${ids[1]}, ${ids[2]} (+997)"`);
-    expect(c.requestedSchema).toEqual(CONFIRM_ONLY);
-  });
+  // The batch delete dialog (every message read and listed, a 1,000-message
+  // batch denied before any dialog) is covered in bulk-delete-dialog.test.ts.
 
   it("FIXED (F1-4): a trash filter is headlined as a filter and shows its criteria and action", async () => {
     const w = world();

@@ -6,6 +6,22 @@ import type { SurfaceReview } from "@local/shared";
 // ops (deleteAccount first, then deleteTask, deleteTemplate, deletePlan) and
 // externally-visible writes (commit, which pushes to Google Calendar) as
 // `elicit` once client support lands.
+//
+// Client support: on 2026-11-24 Anthropic announced elicitation (a form or a
+// link) as generally available in Claude and Claude Code for Pro, Max and
+// Ultra plans, rolling out to Team and Enterprise. Not yet checked from
+// Claude.ai against an Optical deployment, and a user on a plan without it
+// still gets the silent soft-deny, so the notes below that say "silent
+// soft-deny on Claude.ai" still describe those users. Re-categorizing is an
+// open decision, not done.
+//
+// Papers Please (out-of-band approval) does not change this yet. A delegated
+// caller must name the owner in `Optical-On-Behalf-Of`, and the scaffold
+// refuses sandbox headers on gated ops (`headers-on-gated-op`) because headers
+// are in neither requestDigest nor the approval display. Gating deleteTask or
+// regenerateCalendarFeedSecret would lock delegated callers out of them on
+// every deployment. Revisit once spec-declared headers can be bound into the
+// digest and shown to the approver, and every Optical deployment is bound.
 
 export const surfaceReview: SurfaceReview = Object.freeze({
   // Reads
@@ -87,6 +103,13 @@ export const surfaceReview: SurfaceReview = Object.freeze({
   // PII class as getSchedule.
   getBookingPage:    { decision: "allow", category: "standard_read" },
   listBookings:      { decision: "allow", category: "standard_read" },
+  // cancelBooking deletes the calendar event of one of the caller's own
+  // bookings (the booker gets the calendar's own cancellation; Optical sends
+  // no mail) and marks it cancelled. It touches only the caller's calendar
+  // and a booker who booked with them, poll bookings are refused, and optical
+  // gates it under AGENT_CONFIRM_CLIENT_IDS (202 until the user confirms the
+  // emailed link). `allow`: `elicit` is a silent soft-deny on Claude.ai today.
+  cancelBooking:     { decision: "allow", category: "standard_write" },
   // updateBookingPage PUBLISHES. With `enabled: true` and a slug set, the page
   // at /book/<slug> becomes reachable by anyone on the internet, who can then
   // take slots on the caller's calendar. That is wider reach than anything else
@@ -181,6 +204,17 @@ export const surfaceReview: SurfaceReview = Object.freeze({
   // find. Optical gates it under AGENT_CONFIRM_CLIENT_IDS (202 until the
   // user clicks the emailed link). Same reach class as resolveMeetingPoll.
   bookMeetingTime: { decision: "allow", category: "standard_write" },
+  // cancelMeeting (group-cost moves re-vendor) deletes the calendar event of
+  // one meeting the caller organises, so its attendees get the calendar's own
+  // cancellation (Optical sends no mail), and marks the meeting's task row
+  // cancelled. It is the cancel half of "cancel and rebook" for an unresolved
+  // clash. Only the caller's own calendar is touched; poll and booking-page
+  // bookings are refused (409); idempotent when the event is already gone.
+  // Optical gates it under AGENT_CONFIRM_CLIENT_IDS (202 until the user
+  // confirms the emailed link) and behind OWNED_MEETINGS_ENABLED (else 403).
+  // `allow`: `elicit` is a silent soft-deny on Claude.ai today. Same reach
+  // class as cancelBooking.
+  cancelMeeting: { decision: "allow", category: "standard_write" },
 
   // deleteAccount (hosted-trial re-vendor) runs the full offboard on the
   // caller's own subject: irreversible, the most destructive op on the
